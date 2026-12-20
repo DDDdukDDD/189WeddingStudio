@@ -48,15 +48,19 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
 }) => {
   const isSelected = slotPosition !== null;
   const [useThumbFallback, setUseThumbFallback] = useState(false);
+  const [showFullRaw, setShowFullRaw] = useState(false);
 
   useEffect(() => {
     setUseThumbFallback(false);
+    setShowFullRaw(false);
   }, [photo.id]);
 
   const imgSrc =
     useThumbFallback || !photo.rawUrl
       ? `${engineUrl}${photo.thumbUrl}`
-      : `${engineUrl}${photo.rawUrl}`;
+      : showFullRaw
+      ? `${engineUrl}${photo.rawUrl}`
+      : `${engineUrl}${photo.rawUrl}?preview=1`;
 
   return (
     <div
@@ -77,7 +81,15 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                 second: "2-digit",
               })}
             </span>
-            {!useThumbFallback && photo.rawUrl && <span>• ภาพเต็มความละเอียด</span>}
+            {!useThumbFallback && photo.rawUrl && (
+              <button
+                type="button"
+                onClick={() => setShowFullRaw((v) => !v)}
+                className="underline hover:text-white transition"
+              >
+                • {showFullRaw ? "ไฟล์ต้นฉบับเต็ม (สลับกลับพรีวิวไว)" : "พรีวิวไว 1600px (โหลดต้นฉบับ)"}
+              </button>
+            )}
             {photo.sharpness !== null && photo.sharpness !== undefined && (
               <span>
                 • คมชัด {photo.sharpness} • แสง {photo.avgLuma ?? "-"}

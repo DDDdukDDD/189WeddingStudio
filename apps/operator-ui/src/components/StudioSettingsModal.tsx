@@ -52,8 +52,10 @@ interface StudioSettingsModalProps {
   onResetPaper: () => Promise<void>;
   onRetrySync: () => Promise<void>;
   onBackupSession: () => Promise<string>;
+  onCleanupOrphans: () => Promise<string>;
   onResetSession: () => Promise<void>;
   onCopyText: (text: string) => void;
+  initialTab?: "frame" | "event" | "printer" | "system";
   onClose: () => void;
 }
 
@@ -84,11 +86,16 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   onResetPaper,
   onRetrySync,
   onBackupSession,
+  onCleanupOrphans,
   onResetSession,
   onCopyText,
+  initialTab = "frame",
   onClose,
 }) => {
-  const [tab, setTab] = useState<"frame" | "event" | "printer" | "system">("frame");
+  const [tab, setTab] = useState<"frame" | "event" | "printer" | "system">(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [draft, setDraft] = useState<StudioSettings>(settings);
   const [eventDraft, setEventDraft] = useState<EventProfile | null>(activeEvent);
   const [newEventName, setNewEventName] = useState("");
@@ -1256,6 +1263,18 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   >
                     <IconHardDrive className="w-3.5 h-3.5" />
                     สำรองข้อมูลตอนนี้
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const msg = await onCleanupOrphans();
+                      setBackupMsg(msg);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface hover:border-accent/50 hover:bg-accent-soft/40 px-3.5 py-2 text-xs font-medium text-ink transition"
+                  >
+                    <IconRefresh className="w-3.5 h-3.5" />
+                    ล้างไฟล์กำพร้า
                   </button>
 
                   {!confirmReset ? (

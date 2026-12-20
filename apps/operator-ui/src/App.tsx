@@ -61,6 +61,8 @@ import { StudioSettingsModal } from "./components/StudioSettingsModal";
 import { FrameBuilderModal } from "./components/FrameBuilderModal";
 import { PrintPreviewModal } from "./components/PrintPreviewModal";
 import { LoginScreen } from "./components/LoginScreen";
+import { StudioLeftRail, type RailAction } from "./components/StudioLeftRail";
+import { NewEventWizardModal } from "./components/NewEventWizardModal";
 import { ToastContainer, type ToastMessage } from "./components/ToastContainer";
 import { apiFetch, clearAuthToken, getAuthToken, setAuthToken } from "./lib/auth";
 
@@ -80,6 +82,13 @@ const FILTER_OPTIONS: Array<{ id: PhotoFilter; label: string }> = [
   { id: "warm", label: "Warm" },
   { id: "bw", label: "B&W" },
   { id: "fade", label: "Fade" },
+];
+
+const PHOTO_LAB_PRESETS: Array<{ id: string; label: string; value: PhotoLabSettings }> = [
+  { id: "natural", label: "Natural", value: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0 } },
+  { id: "korean", label: "Korean Glow", value: { brightness: 10, contrast: -6, warmth: -2, saturation: -8, softGlow: 20 } },
+  { id: "bright", label: "Soft Bright", value: { brightness: 12, contrast: 4, warmth: 4, saturation: 0, softGlow: 14 } },
+  { id: "film", label: "Film Warm", value: { brightness: 4, contrast: 8, warmth: 16, saturation: -6, softGlow: 8 } },
 ];
 
 const DEFAULT_SETTINGS: StudioSettings = {
@@ -173,6 +182,16 @@ export default function App() {
   const [events, setEvents] = useState<EventProfile[]>([]);
   const [settings, setSettings] = useState<StudioSettings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"frame" | "event" | "printer" | "system">("frame");
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("189_rail_collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [comparingOriginal, setComparingOriginal] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [authTick, setAuthTick] = useState(0);
@@ -915,6 +934,24 @@ export default function App() {
     }
   }, [pushToast]);
 
+  const handleCleanupOrphans = useCallback(async (): Promise<string> => {
+    try {
+      const res = await apiFetch(`${ENGINE_URL}/api/system/cleanup`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "ล้างไฟล์ไม่สำเร็จ");
+      const total = data.removedThumbs + data.removedPreviews + data.removedStrips;
+      const msg =
+        total > 0
+          ? `ล้างไฟล์กำพร้าแล้ว ${total} ไฟล์ (คืนพื้นที่ ${data.freedMb} MB)`
+          : "ไม่มีไฟล์กำพร้าตกค้าง ระบบสะอาดอยู่แล้ว";
+      pushToast(msg, "success");
+      return msg;
+    } catch (err: any) {
+      pushToast(err?.message || "ล้างไฟล์ไม่สำเร็จ", "error");
+      return err?.message || "ล้างไฟล์ไม่สำเร็จ";
+    }
+  }, [pushToast]);
+
   const handleResetSession = useCallback(async () => {
     try {
       const res = await apiFetch(`${ENGINE_URL}/api/system/reset-session`, {
@@ -945,14 +982,53 @@ export default function App() {
         return;
       }
       let okCount = 0;
-      for (const file of list) {
-        try {
-          const dataUrl = await new Promise<string>((resolve, reject) => {
+      const prepareUploadDataUrl = async (file: File): Promise<string> => {
+        // Resize large phone/browser photos client-side to max 2400px JPEG q88 (2x sharper than 4x6 300 DPI)
+        if (file.size <= 900 * 1024) {
+          return new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(String(reader.result));
             reader.onerror = () => reject(new Error("read failed"));
             reader.readAsDataURL(file);
           });
+        }
+        try {
+          const bmp = await createImageBitmap(file);
+          const maxDim = 2400;
+          const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+          if (scale >= 1 && file.size <= 1.8 * 1024 * 1024) {
+            bmp.close();
+            return new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result));
+              reader.onerror = () => reject(new Error("read failed"));
+              reader.readAsDataURL(file);
+            });
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(bmp.width * scale));
+          canvas.height = Math.max(1, Math.round(bmp.height * scale));
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            bmp.close();
+            throw new Error("no canvas");
+          }
+          ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+          bmp.close();
+          return canvas.toDataURL("image/jpeg", 0.88);
+        } catch {
+          return new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error("read failed"));
+            reader.readAsDataURL(file);
+          });
+        }
+      };
+
+      for (const file of list) {
+        try {
+          const dataUrl = await prepareUploadDataUrl(file);
           const res = await apiFetch(`${ENGINE_URL}/api/photos/upload`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1218,6 +1294,112 @@ export default function App() {
     handleComposeAndPrint,
   ]);
 
+  const toggleRailCollapse = useCallback(() => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("189_rail_collapsed", next ? "1" : "0");
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const openSettingsTab = useCallback((t: "frame" | "event" | "printer" | "system") => {
+    setSettingsTab(t);
+    setSettingsOpen(true);
+  }, []);
+
+  const handleRailSelect = useCallback(
+    (item: RailAction) => {
+      if (item === "new-event") {
+        setSettingsOpen(false);
+        setWizardOpen(true);
+      } else if (item === "studio") {
+        setSettingsOpen(false);
+        switchMode("operator", false);
+      } else if (item === "sharing") {
+        setSettingsOpen(false);
+        switchMode("gallery", false);
+      } else if (item === "frames") {
+        openSettingsTab("frame");
+      } else if (item === "sync") {
+        openSettingsTab("printer");
+      } else if (item === "event") {
+        openSettingsTab("event");
+      } else {
+        openSettingsTab("system");
+      }
+    },
+    [switchMode, openSettingsTab]
+  );
+
+  const handleWizardCreateEvent = useCallback(
+    async (payload: {
+      name: string;
+      dateText: string;
+      studioCredit: string;
+      templateId: string;
+      folders: string[];
+      brandingTitle: string;
+      brandingFooter: string;
+      showCustomText: boolean;
+      watermarkEnabled: boolean;
+      pdpaEnabled: boolean;
+      themeAccent: string;
+      coverFile: File | null;
+    }) => {
+      const res = await apiFetch(`${ENGINE_URL}/api/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: payload.name,
+          dateText: payload.dateText,
+          studioCredit: payload.studioCredit,
+          watermarkEnabled: payload.watermarkEnabled,
+          pdpaEnabled: payload.pdpaEnabled,
+          themeAccent: payload.themeAccent,
+          activate: true,
+        }),
+      });
+      if (!res.ok) throw new Error("สร้างงานไม่สำเร็จ");
+      const created = (await res.json()) as EventProfile;
+      await handleUpdateEvent(created.id, {
+        folders: payload.folders,
+        activeFolder: payload.folders[0] || "",
+      });
+      await handleSaveSettings({
+        activeTemplateId: payload.templateId,
+        activeEventId: created.id,
+        branding: {
+          title: payload.brandingTitle,
+          subtitle: payload.dateText,
+          footerText: payload.brandingFooter,
+          showCustomText: payload.showCustomText,
+        },
+      });
+      if (payload.coverFile) {
+        await handleUploadEventMedia(created.id, "cover", payload.coverFile);
+      }
+      await fetchAll();
+      setPhotoFolderFilter("");
+      setMode("operator");
+      pushToast(`สร้างและเปิดงาน "${payload.name}" เรียบร้อยแล้ว`, "success");
+    },
+    [handleUpdateEvent, handleSaveSettings, handleUploadEventMedia, fetchAll, pushToast]
+  );
+
+  const activeRailItem: RailAction = settingsOpen
+    ? settingsTab === "frame"
+      ? "frames"
+      : settingsTab === "printer"
+      ? "sync"
+      : settingsTab === "event"
+      ? "event"
+      : "settings"
+    : mode === "gallery"
+    ? "sharing"
+    : "studio";
+
   const spotlightJob = jobs[spotlightIdx] ?? jobs[0] ?? null;
   const userRole: AuthRole = authStatus?.role || "operator";
   const isOperatorRole = userRole === "operator";
@@ -1450,9 +1632,22 @@ export default function App() {
         </div>
       )}
 
-      {/* ==================== OPERATOR / COWORK WORKSPACE ==================== */}
+      {/* ==================== WORKSPACE SHELL (Left Rail + Main) ==================== */}
+      <div className="flex-1 flex min-w-0">
+        {isOperatorRole && !kioskLocked && (
+          <StudioLeftRail
+            activeItem={activeRailItem}
+            collapsed={railCollapsed}
+            health={health}
+            connected={connected}
+            awaitingCount={awaitingCount}
+            onToggleCollapse={toggleRailCollapse}
+            onSelect={handleRailSelect}
+          />
+        )}
+
       {isWorkMode ? (
-        <main className="flex-1 w-full max-w-[1580px] mx-auto px-3 sm:px-6 py-4 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+        <main className="flex-1 min-w-0 w-full max-w-[1580px] mx-auto px-3 sm:px-6 py-4 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
           {/* Left: Camera Contact Sheet */}
           <section
             className={`${
@@ -1624,138 +1819,132 @@ export default function App() {
               </div>
             </div>
 
-            {/* Event File Manager: Printed vs Unprinted + Smart Pic Guard + Zones */}
+            {/* Compact Single-Row Filter + Smart Pic Guard + Zone Pills */}
             {photos.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  {(
-                    [
-                      ["all", "ทั้งหมด"],
-                      ["unprinted", "ยังไม่พิมพ์"],
-                      ["printed", "พิมพ์แล้ว"],
-                      ["flagged", flaggedCount > 0 ? `ควรตรวจ (${flaggedCount})` : "ควรตรวจ"],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setPhotoPrintFilter(k)}
-                      className={`rounded-full px-3 py-1 font-medium border transition ${
-                        photoPrintFilter === k
-                          ? k === "flagged"
-                            ? "border-amber-500 bg-amber-500 text-white"
-                            : "border-ink bg-btn-primary text-btn-primary-text"
-                          : k === "flagged" && flaggedCount > 0
-                          ? "border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                          : "border-line bg-surface text-ink-muted hover:text-ink"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {(
+                  [
+                    ["all", "ทั้งหมด"],
+                    ["unprinted", "ยังไม่พิมพ์"],
+                    ["printed", "พิมพ์แล้ว"],
+                    ["flagged", flaggedCount > 0 ? `ควรตรวจ (${flaggedCount})` : "ควรตรวจ"],
+                  ] as const
+                ).map(([k, label]) => (
                   <button
+                    key={k}
                     type="button"
-                    disabled={auditingPhotos}
-                    onClick={() => void handleAuditPhotos()}
-                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface hover:border-accent/50 px-3 py-1 font-medium text-ink-muted hover:text-accent transition disabled:opacity-50"
-                    title="วิเคราะห์รูปเบลอ มืด/จ้า และรูปซ้ำด้วย Local Pic Guard ($0 ค่า AI)"
-                  >
-                    <IconSparkles className="w-3 h-3" />
-                    {auditingPhotos ? "กำลังสแกน..." : "สแกน Pic Guard"}
-                  </button>
-                  {settings.activeLutId && (
-                    <span className="ml-auto rounded-full bg-accent-soft border border-accent/25 text-accent px-2.5 py-0.5 text-[10px] font-semibold">
-                      LUT: {luts.find((l) => l.id === settings.activeLutId)?.name || settings.activeLutId}
-                    </span>
-                  )}
-                </div>
-
-                {/* Sub-folder / Zone Pills */}
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="text-[10px] uppercase tracking-[0.16em] text-ink-subtle mr-0.5">
-                    โซน:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setPhotoFolderFilter("")}
-                    className={`rounded-full px-2.5 py-0.5 border transition ${
-                      photoFolderFilter === ""
-                        ? "border-accent bg-accent-soft text-accent font-medium"
-                        : "border-line bg-surface text-ink-muted"
+                    onClick={() => setPhotoPrintFilter(k)}
+                    className={`rounded-full px-2.5 py-1 font-medium border transition ${
+                      photoPrintFilter === k
+                        ? k === "flagged"
+                          ? "border-amber-500 bg-amber-500 text-white"
+                          : "border-ink bg-btn-primary text-btn-primary-text"
+                        : k === "flagged" && flaggedCount > 0
+                        ? "border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                        : "border-line bg-surface text-ink-muted hover:text-ink"
                     }`}
                   >
-                    ทุกโซน
+                    {label}
                   </button>
-                  {(activeEvent?.folders || []).map((z) => (
-                    <button
-                      key={z}
-                      type="button"
-                      onClick={async () => {
-                        setPhotoFolderFilter(photoFolderFilter === z ? "" : z);
-                        if (activeEvent && isOperatorRole) {
-                          await handleUpdateEvent(activeEvent.id, {
-                            activeFolder: photoFolderFilter === z ? "" : z,
-                          });
-                        }
-                      }}
-                      className={`rounded-full px-2.5 py-0.5 border transition ${
-                        photoFolderFilter === z
-                          ? "border-accent bg-accent-soft text-accent font-medium"
-                          : "border-line bg-surface text-ink-muted hover:text-ink"
-                      }`}
-                    >
-                      {z}
-                    </button>
-                  ))}
-                  {isOperatorRole && !addingZone && (
-                    <button
-                      type="button"
-                      onClick={() => setAddingZone(true)}
-                      className="rounded-full px-2 py-0.5 border border-dashed border-line-strong text-ink-subtle hover:text-accent hover:border-accent/50 transition"
-                    >
-                      + โซน
-                    </button>
-                  )}
-                  {isOperatorRole && addingZone && activeEvent && (
-                    <form
-                      className="inline-flex items-center gap-1"
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        const name = quickZoneName.trim().slice(0, 40);
-                        if (!name) {
-                          setAddingZone(false);
-                          return;
-                        }
-                        const nextFolders = Array.from(
-                          new Set([...(activeEvent.folders || []), name])
-                        );
+                ))}
+                <button
+                  type="button"
+                  disabled={auditingPhotos}
+                  onClick={() => void handleAuditPhotos()}
+                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface hover:border-accent/50 px-2.5 py-1 font-medium text-ink-muted hover:text-accent transition disabled:opacity-50"
+                  title="วิเคราะห์รูปเบลอ มืด/จ้า และรูปซ้ำด้วย Local Pic Guard ($0 ค่า AI)"
+                >
+                  <IconSparkles className="w-3 h-3" />
+                  {auditingPhotos ? "สแกน..." : "Pic Guard"}
+                </button>
+
+                <span className="h-4 w-px bg-line mx-0.5 hidden sm:inline-block" />
+
+                <button
+                  type="button"
+                  onClick={() => setPhotoFolderFilter("")}
+                  className={`rounded-full px-2.5 py-1 border transition ${
+                    photoFolderFilter === ""
+                      ? "border-accent bg-accent-soft text-accent font-medium"
+                      : "border-line bg-surface text-ink-muted"
+                  }`}
+                >
+                  ทุกโซน
+                </button>
+                {(activeEvent?.folders || []).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={async () => {
+                      setPhotoFolderFilter(photoFolderFilter === z ? "" : z);
+                      if (activeEvent && isOperatorRole) {
                         await handleUpdateEvent(activeEvent.id, {
-                          folders: nextFolders,
-                          activeFolder: name,
+                          activeFolder: photoFolderFilter === z ? "" : z,
                         });
-                        setPhotoFolderFilter(name);
-                        setQuickZoneName("");
+                      }
+                    }}
+                    className={`rounded-full px-2.5 py-1 border transition ${
+                      photoFolderFilter === z
+                        ? "border-accent bg-accent-soft text-accent font-medium"
+                        : "border-line bg-surface text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {z}
+                  </button>
+                ))}
+                {isOperatorRole && !addingZone && (
+                  <button
+                    type="button"
+                    onClick={() => setAddingZone(true)}
+                    className="rounded-full px-2 py-1 border border-dashed border-line-strong text-ink-subtle hover:text-accent hover:border-accent/50 transition"
+                  >
+                    + โซน
+                  </button>
+                )}
+                {isOperatorRole && addingZone && activeEvent && (
+                  <form
+                    className="inline-flex items-center gap-1"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const name = quickZoneName.trim().slice(0, 40);
+                      if (!name) {
                         setAddingZone(false);
-                      }}
+                        return;
+                      }
+                      const nextFolders = Array.from(
+                        new Set([...(activeEvent.folders || []), name])
+                      );
+                      await handleUpdateEvent(activeEvent.id, {
+                        folders: nextFolders,
+                        activeFolder: name,
+                      });
+                      setPhotoFolderFilter(name);
+                      setQuickZoneName("");
+                      setAddingZone(false);
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      type="text"
+                      value={quickZoneName}
+                      onChange={(e) => setQuickZoneName(e.target.value)}
+                      onBlur={() => !quickZoneName.trim() && setAddingZone(false)}
+                      placeholder="เช่น พิธีเช้า"
+                      className="w-24 rounded-full border border-accent bg-surface px-2.5 py-0.5 text-[11px] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-full bg-accent text-white px-2 py-0.5 text-[10px]"
                     >
-                      <input
-                        autoFocus
-                        type="text"
-                        value={quickZoneName}
-                        onChange={(e) => setQuickZoneName(e.target.value)}
-                        onBlur={() => !quickZoneName.trim() && setAddingZone(false)}
-                        placeholder="เช่น พิธีเช้า"
-                        className="w-24 rounded-full border border-accent bg-surface px-2.5 py-0.5 text-[11px] focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        className="rounded-full bg-accent text-white px-2 py-0.5 text-[10px]"
-                      >
-                        เพิ่ม
-                      </button>
-                    </form>
-                  )}
-                </div>
+                      เพิ่ม
+                    </button>
+                  </form>
+                )}
+                {settings.activeLutId && (
+                  <span className="ml-auto rounded-full bg-accent-soft border border-accent/25 text-accent px-2.5 py-0.5 text-[10px] font-semibold">
+                    LUT: {luts.find((l) => l.id === settings.activeLutId)?.name || settings.activeLutId}
+                  </span>
+                )}
               </div>
             )}
 
@@ -2005,14 +2194,19 @@ export default function App() {
                             : "grid grid-cols-12 gap-3 sm:gap-4 items-start"
                         }
                       >
-                        <div className={isLandscapeTpl ? "w-full flex flex-col items-center" : "col-span-8 flex flex-col items-center"}>
+                        <div className={isLandscapeTpl ? "w-full flex flex-col items-center relative" : "col-span-8 flex flex-col items-center relative"}>
+                          {comparingOriginal && (
+                            <span className="pointer-events-none absolute top-2 z-20 rounded-full bg-black/75 text-[#E5C98E] px-2.5 py-0.5 text-[10px] font-medium tracking-wide backdrop-blur-sm">
+                              ต้นฉบับ (Before)
+                            </span>
+                          )}
                           <LiveStripPreview
                             engineUrl={ENGINE_URL}
                             template={template}
                             slots={slots}
                             adjustments={adjustments}
-                            filter={photoFilter}
-                            photoLab={photoLab}
+                            filter={comparingOriginal ? "original" : photoFilter}
+                            photoLab={comparingOriginal ? DEFAULT_PHOTO_LAB : photoLab}
                             branding={settings.branding}
                             photosById={photosById}
                             activeSlotIndex={activeSlotIndex}
@@ -2026,6 +2220,11 @@ export default function App() {
                             onMoveSlot={handleMoveSlot}
                             onDropPhotoToSlot={handleDropPhotoToSlot}
                           />
+                          {filledCount === 0 && (
+                            <p className="mt-2 text-[11px] text-ink-subtle font-light text-center">
+                              เลือกภาพจากด้านซ้ายเพื่อดูพรีวิวขนาดจริง
+                            </p>
+                          )}
                         </div>
 
                         <div className={isLandscapeTpl ? "flex flex-col gap-3" : "col-span-4 flex flex-col gap-2.5 pt-1"}>
@@ -2165,27 +2364,59 @@ export default function App() {
                     );
                   })()}
 
-                  {/* Collapsible Photo Lab Sliders */}
+                  {/* Collapsible Photo Lab Sliders + 4 Wedding Presets + Hold-to-Compare */}
                   {labOpen && (
-                    <div className="rounded-2xl border border-line bg-surface-subtle/70 p-3 space-y-2 animate-fade-up">
+                    <div className="rounded-2xl border border-line bg-surface-subtle/70 p-3 space-y-2.5 animate-fade-up">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold text-ink">Photo Lab (ปรับสี &amp; ผิวสว่าง)</span>
+                        <span className="font-semibold text-ink">Photo Lab</span>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setPhotoLab({ ...DEFAULT_PHOTO_LAB })}
-                            className="text-ink-muted hover:text-ink underline"
+                            onPointerDown={() => setComparingOriginal(true)}
+                            onPointerUp={() => setComparingOriginal(false)}
+                            onPointerLeave={() => setComparingOriginal(false)}
+                            onPointerCancel={() => setComparingOriginal(false)}
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium select-none transition ${
+                              comparingOriginal
+                                ? "border-accent bg-accent text-white"
+                                : "border-line bg-surface text-ink-muted hover:text-ink"
+                            }`}
                           >
-                            รีเซ็ต
+                            กดค้างเทียบก่อน-หลัง
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleSaveSettings({ photoLab })}
-                            className="text-accent font-semibold"
+                            className="text-accent font-semibold text-[10.5px]"
                           >
-                            จำ Preset
+                            จำค่า
                           </button>
                         </div>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1">
+                        {PHOTO_LAB_PRESETS.map((pr) => {
+                          const active =
+                            photoLab.brightness === pr.value.brightness &&
+                            photoLab.contrast === pr.value.contrast &&
+                            photoLab.warmth === pr.value.warmth &&
+                            photoLab.saturation === pr.value.saturation &&
+                            photoLab.softGlow === pr.value.softGlow;
+                          return (
+                            <button
+                              key={pr.id}
+                              type="button"
+                              onClick={() => setPhotoLab({ ...pr.value })}
+                              className={`rounded-lg py-1 text-[9.5px] font-medium border transition ${
+                                active
+                                  ? "border-accent bg-accent-soft text-accent"
+                                  : "border-line bg-surface text-ink-muted hover:text-ink"
+                              }`}
+                            >
+                              {pr.label}
+                            </button>
+                          );
+                        })}
                       </div>
 
                       {(
@@ -2211,7 +2442,7 @@ export default function App() {
                                 [key]: Number(e.target.value),
                               }))
                             }
-                            className="flex-1 accent-[#A68449]"
+                            className="flex-1 accent-[#9E7C44]"
                           />
                           <span className="w-7 text-right tabular-nums">{photoLab[key]}</span>
                         </label>
@@ -2513,7 +2744,7 @@ export default function App() {
                 <span className="w-1 h-1 rounded-full bg-accent animate-pulse" />
                 <span>Gallery</span>
               </div>
-              <h1 className="font-serif text-4xl sm:text-5xl font-normal tracking-[0.01em] text-ink mt-2">
+              <h1 className="font-serif text-3xl sm:text-4xl lg:text-[42px] font-normal tracking-[0.01em] text-ink mt-2 leading-tight text-balance">
                 {activeEvent?.name || "Memories from Tonight"}
               </h1>
               <p className="text-[13px] text-ink-muted mt-1.5 font-light">
@@ -2559,13 +2790,13 @@ export default function App() {
               <p className="font-serif text-2xl text-ink">ภาพกำลังจะมาถึงเร็ว ๆ นี้</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6">
+            <div className="columns-2 sm:columns-3 md:columns-4 lg:columns-5 gap-5">
               {jobs.map((job, idx) => (
                 <button
                   key={job.id}
                   type="button"
                   onClick={() => setActiveJobId(job.id)}
-                  className="group flex flex-col items-center text-left animate-fade-up"
+                  className="group w-full break-inside-avoid mb-5 flex flex-col items-center text-left animate-fade-up"
                   style={{ animationDelay: `${Math.min(idx, 8) * 35}ms` }}
                 >
                   <div className="w-full rounded-xl bg-surface border border-line/90 p-3 shadow-card group-hover:border-accent/45 group-hover:shadow-strip group-hover:-translate-y-1 transition-all duration-300 ease-studio">
@@ -2586,6 +2817,7 @@ export default function App() {
           )}
         </main>
       )}
+      </div>
 
       {/* ==================== MOBILE BOTTOM NAV (Operator & Cowork) ==================== */}
       {isWorkMode && (
@@ -2837,9 +3069,21 @@ export default function App() {
           onResetPaper={handleResetPaper}
           onRetrySync={handleRetrySync}
           onBackupSession={handleBackupSession}
+          onCleanupOrphans={handleCleanupOrphans}
           onResetSession={handleResetSession}
           onCopyText={handleCopyUrl}
+          initialTab={settingsTab}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {wizardOpen && (
+        <NewEventWizardModal
+          engineUrl={ENGINE_URL}
+          templates={templates}
+          defaultTemplateId={settings.activeTemplateId}
+          onCreate={handleWizardCreateEvent}
+          onClose={() => setWizardOpen(false)}
         />
       )}
 

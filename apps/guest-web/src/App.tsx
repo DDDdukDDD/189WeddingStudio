@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { CloudAlbum } from "./CloudAlbum";
 
 const R2_PUBLIC_URL = (import.meta.env.VITE_R2_PUBLIC_URL || "").replace(/\/+$/, "");
 
@@ -6,6 +7,7 @@ const serifFont = '"Cormorant Garamond", Georgia, "Times New Roman", serif';
 const MAX_AUTO_RETRIES = 12;
 
 export default function App() {
+  const albumMatch = window.location.pathname.match(/^\/album(?:\/([^/?#]+))?/);
   const match = window.location.pathname.match(/\/p\/([^/?#]+)/);
   const uuid = match?.[1] || "";
   const baseImageUrl = R2_PUBLIC_URL ? `${R2_PUBLIC_URL}/strips/${uuid}.jpg` : "";
@@ -18,6 +20,35 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [lookupCode, setLookupCode] = useState("");
+  const [pdpaAccepted, setPdpaAccepted] = useState(() => {
+    try {
+      return localStorage.getItem("189_pdpa_ok") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [meta, setMeta] = useState<{
+    title?: string;
+    dateText?: string;
+    studioCredit?: string;
+    themeAccent?: string;
+    logoUrl?: string | null;
+    pdpaEnabled?: boolean;
+    folder?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!R2_PUBLIC_URL || !uuid) return;
+    fetch(`${R2_PUBLIC_URL}/meta/${uuid}.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => data && setMeta(data))
+      .catch(() => {});
+  }, [uuid]);
+
+  const accent =
+    meta?.themeAccent && /^#[0-9a-fA-F]{6}$/.test(meta.themeAccent)
+      ? meta.themeAccent
+      : "#9E7C44";
 
   // Auto-retry image loading while Cloud Sync finishes uploading right after print
   const [retryCount, setRetryCount] = useState(0);
@@ -81,6 +112,10 @@ export default function App() {
       setSaving(false);
     }
   };
+
+  if (albumMatch) {
+    return <CloudAlbum r2PublicUrl={R2_PUBLIC_URL} eventId={albumMatch[1]} />;
+  }
 
   if (!uuid) {
     return (
@@ -194,6 +229,26 @@ export default function App() {
               เปิดดูรูปภาพ
             </button>
           </form>
+
+          <a
+            href="/album"
+            className="ghost-btn"
+            style={{
+              marginTop: 12,
+              display: "block",
+              width: "100%",
+              padding: "11px 14px",
+              borderRadius: 12,
+              border: "1px solid #E8E2D7",
+              background: "#FAF8F4",
+              color: "#6A645B",
+              fontSize: 12.5,
+              fontWeight: 500,
+              textDecoration: "none",
+            }}
+          >
+            ดูอัลบั้มภาพรวมงานล่าสุด
+          </a>
         </div>
       </div>
     );
@@ -209,6 +264,18 @@ export default function App() {
         padding: "28px 16px 44px",
       }}
     >
+      {meta?.logoUrl && (
+        <img
+          src={meta.logoUrl}
+          alt={meta.studioCredit || "Studio Logo"}
+          style={{
+            maxHeight: 40,
+            maxWidth: 160,
+            objectFit: "contain",
+            marginBottom: 8,
+          }}
+        />
+      )}
       <div
         style={{
           display: "inline-flex",
@@ -217,14 +284,14 @@ export default function App() {
           fontSize: 10,
           letterSpacing: "0.28em",
           textTransform: "uppercase",
-          color: "#9E7C44",
+          color: accent,
           fontWeight: 500,
           marginBottom: 6,
         }}
       >
-        <span style={{ width: 20, height: 1, background: "rgba(158, 124, 68, 0.5)" }} />
-        <span>189 Wedding Studio</span>
-        <span style={{ width: 20, height: 1, background: "rgba(158, 124, 68, 0.5)" }} />
+        <span style={{ width: 20, height: 1, background: accent, opacity: 0.5 }} />
+        <span>{meta?.studioCredit || "189 Wedding Studio"}</span>
+        <span style={{ width: 20, height: 1, background: accent, opacity: 0.5 }} />
       </div>
       <h1
         style={{
@@ -237,10 +304,10 @@ export default function App() {
           color: "#171512",
         }}
       >
-        Your Photo Keepsake
+        {meta?.title || "Your Photo Keepsake"}
       </h1>
       <p style={{ margin: "0 0 24px", fontSize: 12.5, fontWeight: 300, color: "#6A645B", textAlign: "center" }}>
-        ภาพที่ระลึกของคุณพร้อมสำหรับบันทึกแล้ว
+        {meta?.dateText ? `${meta.dateText} • ` : ""}ภาพที่ระลึกของคุณพร้อมสำหรับบันทึกแล้ว
       </p>
 
       <main
@@ -255,6 +322,47 @@ export default function App() {
           boxShadow: "0 28px 70px rgba(23, 21, 18, 0.07), 0 4px 14px rgba(23, 21, 18, 0.025)",
         }}
       >
+        {meta?.pdpaEnabled && !pdpaAccepted && (
+          <div
+            style={{
+              background: "#F8F3E8",
+              border: "1px solid #E7D9BD",
+              color: "#6C5326",
+              fontSize: 12,
+              lineHeight: 1.5,
+              padding: "10px 12px",
+              borderRadius: 12,
+              marginBottom: 12,
+              textAlign: "center",
+            }}
+          >
+            ภาพนี้จัดเก็บเพื่อการดาวน์โหลดส่วนตัวในงานเท่านั้น ตามนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)
+            <div style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setPdpaAccepted(true);
+                  try {
+                    localStorage.setItem("189_pdpa_ok", "1");
+                  } catch {}
+                }}
+                style={{
+                  background: "#171512",
+                  color: "#FFFFFF",
+                  border: "none",
+                  borderRadius: 999,
+                  padding: "6px 14px",
+                  fontSize: 11,
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                รับทราบ
+              </button>
+            </div>
+          </div>
+        )}
         {isLineBrowser && (
           <div
             style={{
@@ -393,37 +501,58 @@ export default function App() {
           {saving ? "กำลังเตรียมไฟล์..." : "บันทึกรูปลงมือถือ"}
         </button>
 
-        <a
-          className="ghost-btn"
-          href={lineShareUrl}
-          style={{
-            marginTop: 10,
-            width: "100%",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            padding: "12px 16px",
-            borderRadius: 12,
-            border: "1px solid #DFD7C8",
-            background: "#FAF8F4",
-            color: "#171512",
-            fontWeight: 500,
-            fontSize: 13.5,
-            textDecoration: "none",
-          }}
-        >
-          <span
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
+          <a
+            className="ghost-btn"
+            href={lineShareUrl}
             style={{
-              width: 8,
-              height: 8,
-              borderRadius: 999,
-              background: "#06C755",
-              display: "inline-block",
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 7,
+              padding: "12px 12px",
+              borderRadius: 12,
+              border: "1px solid #DFD7C8",
+              background: "#FAF8F4",
+              color: "#171512",
+              fontWeight: 500,
+              fontSize: 13,
+              textDecoration: "none",
             }}
-          />
-          แชร์เข้า LINE
-        </a>
+          >
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 999,
+                background: "#06C755",
+                display: "inline-block",
+              }}
+            />
+            แชร์เข้า LINE
+          </a>
+          <a
+            className="ghost-btn"
+            href="/album"
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "12px 12px",
+              borderRadius: 12,
+              border: "1px solid #DFD7C8",
+              background: "#FAF8F4",
+              color: "#171512",
+              fontWeight: 500,
+              fontSize: 13,
+              textDecoration: "none",
+            }}
+          >
+            ดูอัลบั้มทั้งงาน
+          </a>
+        </div>
 
         {status && (
           <p style={{ fontSize: 12, color: "#6E6A63", margin: "12px 0 0", textAlign: "center" }}>

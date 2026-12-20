@@ -61,6 +61,15 @@
     color: var(--text);
     overflow-x: hidden;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(158, 124, 68, 0.42);
+  }
 }
 
 .hairline-gold {

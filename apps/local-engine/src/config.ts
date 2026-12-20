@@ -78,6 +78,7 @@ export function ensureRuntimeDirs(): void {
   fs.mkdirSync(config.outputDir, { recursive: true });
   fs.mkdirSync(config.templatesDir, { recursive: true });
   fs.mkdirSync(path.join(config.dataDir, "thumbs"), { recursive: true });
+  fs.mkdirSync(path.join(config.dataDir, "previews"), { recursive: true });
   fs.mkdirSync(path.join(config.dataDir, "strips"), { recursive: true });
   fs.mkdirSync(path.join(config.dataDir, "events"), { recursive: true });
 }

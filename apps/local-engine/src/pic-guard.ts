@@ -22,14 +22,17 @@ function hammingDistanceHex(a: string, b: string): number {
   return dist;
 }
 
-export async function analyzePhotoQuality(
-  filePath: string,
+/**
+ * Computes sharpness, mean luminance, and 64-bit dHash from an already-decoded
+ * small buffer (e.g. 512px sRGB JPEG from watcher) to avoid re-decoding huge camera files.
+ */
+export async function analyzeBufferQuality(
+  workBuffer: Buffer,
   existingDhashes: Array<{ id: string; dhash: string }> = [],
   selfId?: string
 ): Promise<PicGuardResult> {
   // 1. Sharpness (Laplacian variance) + mean luminance on 256px grayscale
-  const gray = await sharp(filePath)
-    .rotate()
+  const gray = await sharp(workBuffer)
     .toColorspace("b-w")
     .resize(256, 256, { fit: "inside", withoutEnlargement: true })
     .raw()
@@ -67,8 +70,7 @@ export async function analyzePhotoQuality(
   const sharpness = Math.round(Math.max(0, variance));
 
   // 2. Perceptual 64-bit dHash (9x8 grayscale horizontal gradient)
-  const small = await sharp(filePath)
-    .rotate()
+  const small = await sharp(workBuffer)
     .toColorspace("b-w")
     .resize(9, 8, { fit: "fill" })
     .raw()
@@ -121,4 +123,21 @@ export async function analyzePhotoQuality(
   const qualityScore = Math.max(5, Math.min(100, score));
 
   return { sharpness, avgLuma, dhash: hex, qualityScore, qualityFlags };
+}
+
+/**
+ * Single-decode entry point for batch auditing existing files on disk.
+ */
+export async function analyzePhotoQuality(
+  filePath: string,
+  existingDhashes: Array<{ id: string; dhash: string }> = [],
+  selfId?: string
+): Promise<PicGuardResult> {
+  const workBuffer = await sharp(filePath)
+    .rotate()
+    .toColorspace("srgb")
+    .resize(512, 512, { fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 88 })
+    .toBuffer();
+  return analyzeBufferQuality(workBuffer, existingDhashes, selfId);
 }

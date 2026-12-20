@@ -38,6 +38,12 @@
         transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
       }
       .ghost-btn:hover { background-color: #F4EFE6 !important; border-color: #9E7C44 !important; }
+      .masonry-grid { columns: 2; column-gap: 14px; }
+      @media (min-width: 640px) { .masonry-grid { columns: 3; } }
+      @media (min-width: 900px) { .masonry-grid { columns: 4; } }
+      @media (min-width: 1120px) { .masonry-grid { columns: 5; } }
+      .masonry-card { break-inside: avoid; page-break-inside: avoid; margin-bottom: 14px; display: block; transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease; }
+      .masonry-card:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(23,21,18,0.08); border-color: #9E7C44 !important; }
     </style>
   </head>
   <body>

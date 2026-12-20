@@ -245,12 +245,13 @@ function buildBrandingSvg(params: {
   return Buffer.from(svg);
 }
 
-function buildWatermarkBadgeSvg(width: number, text: string): Buffer {
-  const height = 38;
+function buildWatermarkBadgeSvg(width: number, text: string, height = 48): Buffer {
   const isThai = hasThai(text);
+  const fontSize = width <= 700 ? 20 : 22;
+  const textY = Math.round(height / 2 + fontSize * 0.34);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    <rect width="${width}" height="${height}" fill="#1A1917" opacity="0.82"/>
-    <text x="${width / 2}" y="25" text-anchor="middle" font-family="'IBM Plex Sans Thai','Leelawadee UI',Arial,sans-serif" font-size="16" font-weight="600" fill="#F6F4EF" letter-spacing="${isThai ? 0 : 1.5}">${escapeXml(text)}</text>
+    <rect width="${width}" height="${height}" fill="#171512" opacity="0.88"/>
+    <text x="${width / 2}" y="${textY}" text-anchor="middle" font-family="'IBM Plex Sans Thai','Leelawadee UI',Arial,sans-serif" font-size="${fontSize}" font-weight="600" fill="#F6F2EA" letter-spacing="${isThai ? 0 : 2}">${escapeXml(text)}</text>
   </svg>`;
   return Buffer.from(svg);
 }
@@ -394,15 +395,12 @@ export async function composeStripJob(params: {
   const hasLogo = Boolean(digitalLogoPath && fs.existsSync(digitalLogoPath));
   if ((digitalWatermarkText && digitalWatermarkText.trim()) || hasLogo) {
     const stripW = isPostcard ? template.canvasWidth : Math.floor(template.canvasWidth / 2);
-    const barH = hasLogo ? 56 : 38;
+    const barH = hasLogo ? 60 : 48;
     const barComposites: sharp.OverlayOptions[] = [];
     if (digitalWatermarkText && digitalWatermarkText.trim()) {
-      const barBuf = buildWatermarkBadgeSvg(stripW, digitalWatermarkText.trim());
+      const barBuf = buildWatermarkBadgeSvg(stripW, digitalWatermarkText.trim(), barH);
       barComposites.push({
-        input: await sharp(barBuf)
-          .resize(stripW, barH, { fit: "fill" })
-          .png()
-          .toBuffer(),
+        input: barBuf,
         left: 0,
         top: template.canvasHeight - barH,
       });

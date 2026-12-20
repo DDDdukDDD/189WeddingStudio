@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 import type { RawPhotoRecord } from "@backdrop/shared";
 import { config } from "./config.js";
 import { getActiveEvent, getEventDhashes, insertRawPhoto } from "./db.js";
-import { analyzePhotoQuality } from "./pic-guard.js";
+import { analyzeBufferQuality } from "./pic-guard.js";
 
 const IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
 
@@ -18,7 +18,7 @@ export function startWatchFolder(onNewPhoto: (photo: RawPhotoRecord) => void): {
     ignoreInitial: false,
     depth: 0,
     awaitWriteFinish: {
-      stabilityThreshold: 300,
+      stabilityThreshold: 450,
       pollInterval: 100,
     },
   });
@@ -37,17 +37,23 @@ export function startWatchFolder(onNewPhoto: (photo: RawPhotoRecord) => void): {
       const thumbFile = `${id}.jpg`;
       const thumbPath = path.join(config.dataDir, "thumbs", thumbFile);
 
-      await sharp(filePath)
+      // Single-decode pass: decode huge camera file ONCE into a 512px working buffer
+      const workBuf = await sharp(filePath)
         .rotate()
         .toColorspace("srgb")
+        .resize(512, 512, { fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 88 })
+        .toBuffer();
+
+      await sharp(workBuf)
         .resize(480, 480, { fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 82 })
+        .jpeg({ quality: 82, mozjpeg: true })
         .toFile(thumbPath);
 
       const activeEvent = getActiveEvent();
-      let guard: Awaited<ReturnType<typeof analyzePhotoQuality>> | null = null;
+      let guard: Awaited<ReturnType<typeof analyzeBufferQuality>> | null = null;
       try {
-        guard = await analyzePhotoQuality(filePath, getEventDhashes(activeEvent.id));
+        guard = await analyzeBufferQuality(workBuf, getEventDhashes(activeEvent.id));
       } catch (qErr) {
         console.warn(`[PicGuard] Skip quality check for ${filename}:`, qErr);
       }

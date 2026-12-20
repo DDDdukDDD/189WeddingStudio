@@ -49,6 +49,7 @@ import {
   listEvents,
   listPrintJobs,
   listRawPhotos,
+  listReferencedMediaSets,
   recoverPrintJobs,
   resetFailedUploads,
   resetSessionTables,
@@ -69,7 +70,7 @@ import {
   resolveEffectivePrinter,
   runCalibrationTestPrint,
 } from "./printer.js";
-import { startCloudSyncWorker, triggerImmediateSync } from "./uploader.js";
+import { startCloudSyncWorker, syncCloudAlbumSnapshot, triggerImmediateSync } from "./uploader.js";
 import { configureFtpServer, getFtpStatus } from "./ftp-server.js";
 import { deleteLutById, listLuts, saveLutFile } from "./lut.js";
 import { buildZipBuffer } from "./zip.js";
@@ -89,6 +90,8 @@ import {
 ensureRuntimeDirs();
 initDb();
 initAuth();
+sharp.concurrency(2);
+sharp.cache({ memory: 64, files: 10, items: 50 });
 
 const app = express();
 app.use(
@@ -186,10 +189,19 @@ function buildHealthPayload(): HealthStatus {
   };
 }
 
-// Static media routes
-app.use("/media/thumbs", express.static(path.join(config.dataDir, "thumbs")));
-app.use("/media/strips", express.static(path.join(config.dataDir, "strips")));
-app.use("/media/prints", express.static(config.outputDir));
+// Static media routes (UUID filenames are immutable -> aggressive browser caching)
+app.use(
+  "/media/thumbs",
+  express.static(path.join(config.dataDir, "thumbs"), { maxAge: "7d", immutable: true })
+);
+app.use(
+  "/media/strips",
+  express.static(path.join(config.dataDir, "strips"), { maxAge: "7d", immutable: true })
+);
+app.use(
+  "/media/prints",
+  express.static(config.outputDir, { maxAge: "1d" })
+);
 
 app.get("/media/frame", (_req, res) => {
   try {
@@ -222,7 +234,7 @@ app.get("/media/events/:id/:kind", (req, res) => {
   res.sendFile(filePath);
 });
 
-app.get("/media/raw/:id", (req, res) => {
+app.get("/media/raw/:id", async (req, res) => {
   const filePath = getRawPhotoFilePathById(req.params.id);
   if (!filePath || !fs.existsSync(filePath)) {
     return res.status(404).json({ error: "Raw photo not found" });
@@ -231,6 +243,26 @@ app.get("/media/raw/:id", (req, res) => {
     res.download(filePath, `photo_${req.params.id.slice(0, 8)}.jpg`);
     return;
   }
+  if (req.query.preview === "1") {
+    try {
+      const safeId = path.basename(req.params.id);
+      const previewPath = path.join(config.dataDir, "previews", `${safeId}.jpg`);
+      if (!fs.existsSync(previewPath)) {
+        await sharp(filePath)
+          .rotate()
+          .toColorspace("srgb")
+          .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
+          .jpeg({ quality: 84, mozjpeg: true })
+          .toFile(previewPath);
+      }
+      res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+      res.sendFile(previewPath);
+      return;
+    } catch (err) {
+      console.warn("[Preview] Falling back to raw:", err);
+    }
+  }
+  res.setHeader("Cache-Control", "public, max-age=3600");
   res.sendFile(filePath);
 });
 
@@ -805,6 +837,52 @@ app.post("/api/system/backup", requireRole(["operator"]), (_req, res) => {
   }
 });
 
+app.post("/api/system/cleanup", requireRole(["operator"]), (_req, res) => {
+  try {
+    const refs = listReferencedMediaSets();
+    let freedBytes = 0;
+
+    const cleanDir = (dir: string, keep: (name: string) => boolean): number => {
+      if (!fs.existsSync(dir)) return 0;
+      let removed = 0;
+      for (const name of fs.readdirSync(dir)) {
+        if (keep(name)) continue;
+        const fp = path.join(dir, name);
+        try {
+          const st = fs.statSync(fp);
+          if (!st.isFile()) continue;
+          fs.unlinkSync(fp);
+          freedBytes += st.size;
+          removed++;
+        } catch {
+          // skip locked files
+        }
+      }
+      return removed;
+    };
+
+    const removedThumbs = cleanDir(path.join(config.dataDir, "thumbs"), (n) =>
+      refs.thumbFiles.has(n)
+    );
+    const removedPreviews = cleanDir(path.join(config.dataDir, "previews"), (n) =>
+      refs.photoIds.has(n.replace(/\.jpg$/i, ""))
+    );
+    const removedStrips = cleanDir(path.join(config.dataDir, "strips"), (n) =>
+      refs.stripFiles.has(n)
+    );
+
+    res.json({
+      ok: true,
+      removedThumbs,
+      removedPreviews,
+      removedStrips,
+      freedMb: Number((freedBytes / (1024 * 1024)).toFixed(2)),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Cleanup failed" });
+  }
+});
+
 app.post("/api/system/reset-session", requireRole(["operator"]), (_req, res) => {
   try {
     const backup = createSessionBackup();
@@ -1061,6 +1139,17 @@ app.post("/api/sync/retry", requireRole(["operator"]), (_req, res) => {
   res.json({ ok: true, resetCount, cloudEnabled });
 });
 
+app.post("/api/sync/album", requireRole(["operator"]), async (req, res) => {
+  try {
+    const eventId =
+      typeof req.body?.eventId === "string" ? req.body.eventId : getActiveEvent().id;
+    const result = await syncCloudAlbumSnapshot(eventId);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Album sync failed" });
+  }
+});
+
 // Tracked strip download endpoint (increments download analytics!)
 app.get("/api/jobs/:uuid/download", (req, res) => {
   const job = getPrintJobByUuid(req.params.uuid);
@@ -1221,12 +1310,16 @@ app.get("/album", (_req, res) => {
       max-width: 1120px;
       margin: 0 auto;
       padding: 0 16px;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
-      gap: 16px;
-      align-items: start;
+      columns: 2;
+      column-gap: 16px;
     }
+    @media (min-width: 640px) { .grid { columns: 3; } }
+    @media (min-width: 900px) { .grid { columns: 4; } }
+    @media (min-width: 1100px) { .grid { columns: 5; } }
     .card {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      margin-bottom: 16px;
       text-decoration: none;
       color: inherit;
       background: #FFFFFF;
@@ -1268,7 +1361,7 @@ app.get("/album", (_req, res) => {
         const z = btn.getAttribute('data-zone') || '';
         buttons.forEach(b => b.classList.toggle('active', b === btn));
         cards.forEach(c => {
-          c.style.display = (!z || (c.getAttribute('data-folder') || '') === z) ? 'flex' : 'none';
+          c.style.display = (!z || (c.getAttribute('data-folder') || '') === z) ? 'block' : 'none';
         });
       });
     });

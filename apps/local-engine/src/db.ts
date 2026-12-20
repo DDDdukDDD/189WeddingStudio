@@ -819,6 +819,25 @@ export function getDbFilePath(): string {
   return path.join(config.dataDir, "backdrop.sqlite");
 }
 
+export function listReferencedMediaSets(): {
+  thumbFiles: Set<string>;
+  photoIds: Set<string>;
+  stripFiles: Set<string>;
+} {
+  const photos = db.prepare(`SELECT id, thumb_file FROM raw_photos`).all() as Array<{
+    id: string;
+    thumb_file: string;
+  }>;
+  const jobs = db.prepare(`SELECT strip_file FROM print_jobs`).all() as Array<{
+    strip_file: string;
+  }>;
+  return {
+    thumbFiles: new Set(photos.map((p) => path.basename(p.thumb_file))),
+    photoIds: new Set(photos.map((p) => p.id)),
+    stripFiles: new Set(jobs.map((j) => path.basename(j.strip_file))),
+  };
+}
+
 export function checkpointDb(): void {
   db.pragma("wal_checkpoint(TRUNCATE)");
 }
