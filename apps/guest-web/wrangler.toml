@@ -1,0 +1,21 @@
+# Cloudflare Pages configuration for 189 Wedding Studio Cloud Studio
+# Non-secret bindings & vars live here (managed by Cloudflare Pages).
+# Secrets (OWNER_PIN, STAFF_PIN, BRIDGE_KEY) must NEVER be committed here;
+# set them in Cloudflare Dashboard -> Pages -> 189weddingstudio -> Settings -> Variables and secrets
+# or via: npx wrangler pages secret put OWNER_PIN --project-name=189weddingstudio
+
+name = "189weddingstudio"
+pages_build_output_dir = "dist"
+compatibility_date = "2024-11-01"
+
+[vars]
+R2_PUBLIC_URL = "https://pub-5b66582610b342f0a922ab02ee7da8d7.r2.dev"
+
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "backdrop-photos"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wedding189-db"
+database_id = "266a95fe-aa0c-4925-ad0e-b045493291ff"
