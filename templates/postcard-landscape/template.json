@@ -1,0 +1,20 @@
+{
+  "id": "postcard-landscape",
+  "name": "Landscape Postcard 6×4",
+  "description": "โปสต์การ์ดแนวนอน 6×4 (1 รูปใหญ่) เหมาะกับรูปคู่และรูปกลุ่มแนวนอนไม่ตัดคน",
+  "layoutMode": "postcard",
+  "canvasWidth": 1800,
+  "canvasHeight": 1200,
+  "dpi": 300,
+  "photosRequired": 1,
+  "frameFile": "frame.png",
+  "strips": [
+    {
+      "photoSlots": [
+        { "x": 64, "y": 54, "width": 1672, "height": 900 }
+      ],
+      "qrSlot": { "x": 1576, "y": 984, "width": 160, "height": 160 },
+      "textArea": { "x": 64, "y": 976, "width": 1460, "height": 176, "align": "left", "coverBg": "#FAF7F2" }
+    }
+  ]
+}

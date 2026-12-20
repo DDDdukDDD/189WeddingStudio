@@ -1,0 +1,33 @@
+{
+  "id": "minimal-editorial-4",
+  "name": "Minimal Editorial 2×6 (4 Shots)",
+  "description": "สติ๊กเกอร์คู่ 2×6 (4 รูป) สไตล์มินิมอลเกาหลี พื้นขาวเรียบ",
+  "layoutMode": "dual-strip",
+  "canvasWidth": 1200,
+  "canvasHeight": 1800,
+  "dpi": 300,
+  "photosRequired": 4,
+  "frameFile": "frame.png",
+  "strips": [
+    {
+      "photoSlots": [
+        { "x": 42, "y": 46, "width": 516, "height": 322 },
+        { "x": 42, "y": 392, "width": 516, "height": 322 },
+        { "x": 42, "y": 738, "width": 516, "height": 322 },
+        { "x": 42, "y": 1084, "width": 516, "height": 322 }
+      ],
+      "qrSlot": { "x": 428, "y": 1555, "width": 130, "height": 130 },
+      "textArea": { "x": 42, "y": 1480, "width": 368, "height": 240, "align": "left", "coverBg": "#FFFFFF" }
+    },
+    {
+      "photoSlots": [
+        { "x": 642, "y": 46, "width": 516, "height": 322 },
+        { "x": 642, "y": 392, "width": 516, "height": 322 },
+        { "x": 642, "y": 738, "width": 516, "height": 322 },
+        { "x": 642, "y": 1084, "width": 516, "height": 322 }
+      ],
+      "qrSlot": { "x": 1028, "y": 1555, "width": 130, "height": 130 },
+      "textArea": { "x": 642, "y": 1480, "width": 368, "height": 240, "align": "left", "coverBg": "#FFFFFF" }
+    }
+  ]
+}

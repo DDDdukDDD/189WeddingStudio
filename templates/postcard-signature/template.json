@@ -1,0 +1,20 @@
+{
+  "id": "postcard-signature",
+  "name": "Signature Postcard 4×6",
+  "description": "โปสต์การ์ดเดี่ยว 4×6 (1 รูปใหญ่) เหมาะกับภาพครอบครัวและ VIP",
+  "layoutMode": "postcard",
+  "canvasWidth": 1200,
+  "canvasHeight": 1800,
+  "dpi": 300,
+  "photosRequired": 1,
+  "frameFile": "frame.png",
+  "strips": [
+    {
+      "photoSlots": [
+        { "x": 70, "y": 70, "width": 1060, "height": 1310 }
+      ],
+      "qrSlot": { "x": 960, "y": 1495, "width": 170, "height": 170 },
+      "textArea": { "x": 70, "y": 1455, "width": 840, "height": 265, "align": "left", "coverBg": "#FAF7F2" }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "wedding-classic",
+  "name": "Wedding Classic 2×6",
+  "description": "สติ๊กเกอร์คู่ 2×6 (3 รูป) โทนงาช้าง-ทองคลาสสิก",
+  "layoutMode": "dual-strip",
+  "canvasWidth": 1200,
+  "canvasHeight": 1800,
+  "dpi": 300,
+  "photosRequired": 3,
+  "frameFile": "frame.png",
+  "strips": [
+    {
+      "photoSlots": [
+        { "x": 45, "y": 55, "width": 510, "height": 420 },
+        { "x": 45, "y": 510, "width": 510, "height": 420 },
+        { "x": 45, "y": 965, "width": 510, "height": 420 }
+      ],
+      "qrSlot": { "x": 425, "y": 1560, "width": 130, "height": 130 },
+      "textArea": { "x": 42, "y": 1480, "width": 370, "height": 240, "align": "left", "coverBg": "#FCF9F4" }
+    },
+    {
+      "photoSlots": [
+        { "x": 645, "y": 55, "width": 510, "height": 420 },
+        { "x": 645, "y": 510, "width": 510, "height": 420 },
+        { "x": 645, "y": 965, "width": 510, "height": 420 }
+      ],
+      "qrSlot": { "x": 1025, "y": 1560, "width": 130, "height": 130 },
+      "textArea": { "x": 642, "y": 1480, "width": 370, "height": 240, "align": "left", "coverBg": "#FCF9F4" }
+    }
+  ]
+}
