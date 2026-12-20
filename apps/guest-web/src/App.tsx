@@ -10,6 +10,9 @@ export default function App() {
   const uuid = match?.[1] || "";
   const baseImageUrl = R2_PUBLIC_URL ? `${R2_PUBLIC_URL}/strips/${uuid}.jpg` : "";
   const isLineBrowser = /Line\//i.test(navigator.userAgent);
+  const lineShareUrl = `https://line.me/R/msg/text/?${encodeURIComponent(
+    `ภาพที่ระลึกจากงานของเรา: ${window.location.href}`
+  )}`;
 
   const [status, setStatus] = useState<string>("");
   const [saving, setSaving] = useState(false);
@@ -311,6 +314,27 @@ export default function App() {
           </svg>
           {saving ? "กำลังเตรียมไฟล์..." : "บันทึกรูปลงมือถือ"}
         </button>
+
+        <a
+          href={lineShareUrl}
+          style={{
+            marginTop: 10,
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            padding: "12px 16px",
+            borderRadius: 12,
+            background: "#06C755",
+            color: "#FFFFFF",
+            fontWeight: 600,
+            fontSize: 14,
+            textDecoration: "none",
+          }}
+        >
+          แชร์เข้า LINE
+        </a>
 
         {status && (
           <p style={{ fontSize: 12, color: "#6E6A63", margin: "12px 0 0", textAlign: "center" }}>
