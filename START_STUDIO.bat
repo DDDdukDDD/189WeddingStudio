@@ -8,23 +8,57 @@ echo   189 Wedding Studio - Production Launcher
 echo ====================================================
 echo.
 
+if not exist "package.json" (
+  echo [ERROR] Wrong folder!
+  echo Please put START_STUDIO.bat inside the 189WeddingStudio folder
+  echo ^(the folder that contains "apps" and "package.json"^).
+  echo Do NOT double-click it directly inside Downloads.
+  echo.
+  pause
+  exit /b 1
+)
+
+where node >nul 2>nul
+if errorlevel 1 (
+  echo [ERROR] Node.js is not installed on this computer.
+  echo Please install Node.js LTS from https://nodejs.org/
+  echo Then close this window and double-click START_STUDIO.bat again.
+  echo.
+  pause
+  exit /b 1
+)
+
 if not exist ".env" (
-  echo [SETUP] Copying .env.example to .env ...
-  copy ".env.example" ".env" >nul
+  if exist ".env.example" (
+    echo [SETUP] Copying .env.example to .env ...
+    copy ".env.example" ".env" >nul
+    echo [INFO] Ask the studio owner for the private .env file if you want Cloud R2 QR upload.
+    echo.
+  )
 )
 
 if not exist "node_modules" (
-  echo [SETUP] Installing dependencies ...
+  echo [SETUP] Installing dependencies ^(first time takes ~1-2 minutes^)...
   call npm install
   if errorlevel 1 (
-    echo [ERROR] npm install failed.
+    echo [ERROR] npm install failed. Check internet connection and try again.
+    pause
+    exit /b 1
+  )
+)
+
+if not exist "packages\shared\dist\index.js" (
+  echo [BUILD] Building production bundles ...
+  call npm run build
+  if errorlevel 1 (
+    echo [ERROR] Build failed.
     pause
     exit /b 1
   )
 )
 
 if not exist "apps\local-engine\dist\server.js" (
-  echo [BUILD] Building production bundles ...
+  echo [BUILD] Building Local Engine ...
   call npm run build
   if errorlevel 1 (
     echo [ERROR] Build failed.
@@ -58,6 +92,6 @@ start "" "http://localhost:5173"
 
 echo.
 echo Ready! Close the two server windows when the event finishes.
-echo Open Settings then Print Calibration Test before guests arrive.
+echo Tip: For QR-Only mode, turn OFF "Print Immediately" in Studio.
 echo.
 pause

@@ -11,7 +11,7 @@ const warn = (msg) => console.log(`  [WARN] ${msg}`);
 const fail = (msg) => console.log(`  [FAIL] ${msg}`);
 
 console.log("\n====================================================");
-console.log("  Backdrop Studio — Pre-Event Readiness Check");
+console.log("  189 Wedding Studio - Pre-Event Readiness Check");
 console.log("====================================================\n");
 
 // 1. Node version

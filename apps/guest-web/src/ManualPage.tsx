@@ -470,17 +470,107 @@ export const ManualPage: React.FC = () => {
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 18, alignItems: "start" }}>
             <div style={cardStyle}>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 10 }}>
+              <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>
                 เปิดระบบหน้างานแค่ 2 ดับเบิ้ลคลิก
               </div>
+              <div style={{ fontSize: 12, color: "#6A645B", marginBottom: 12, lineHeight: 1.55 }}>
+                สำหรับเครื่องใหม่หรือไฟล์เปิดระบบหาย สามารถกดดาวน์โหลดจากตรงนี้ได้ทันที (ปลอดภัย ไม่มีคีย์ลับปนในไฟล์)
+              </div>
+
+              <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                <a
+                  href="https://github.com/DDDdukDDD/189WeddingStudio/archive/refs/heads/main.zip"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    flex: "1 1 210px",
+                    textAlign: "center",
+                    padding: "10px 14px",
+                    borderRadius: 11,
+                    background: "#171512",
+                    color: "#FAF8F4",
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                    textDecoration: "none",
+                  }}
+                >
+                  ↓ ดาวน์โหลดชุดโปรแกรมทั้งหมด (.zip)
+                </a>
+                <a
+                  href="/manual/downloads/189-launchers.zip"
+                  download="189-launchers.zip"
+                  className="ghost-btn"
+                  style={{
+                    flex: "1 1 180px",
+                    textAlign: "center",
+                    padding: "10px 12px",
+                    borderRadius: 11,
+                    border: "1px solid #DFD7C8",
+                    background: "#FAF8F4",
+                    color: "#171512",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    textDecoration: "none",
+                  }}
+                >
+                  ↓ โหลดเฉพาะ 2 ไฟล์ .bat (.zip)
+                </a>
+                <a
+                  href="https://nodejs.org/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ghost-btn"
+                  style={{
+                    flex: "1 1 150px",
+                    textAlign: "center",
+                    padding: "10px 12px",
+                    borderRadius: 11,
+                    border: "1px solid #E8E2D7",
+                    background: "#FFFFFF",
+                    color: "#6A645B",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    textDecoration: "none",
+                  }}
+                >
+                  ติดตั้ง Node.js LTS (เครื่องใหม่)
+                </a>
+              </div>
+
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 11,
+                  background: "#F9F7F3",
+                  border: "1px solid #ECE6DA",
+                  fontSize: 12,
+                  color: "#443F37",
+                  lineHeight: 1.65,
+                  marginBottom: 12,
+                }}
+              >
+                <div style={{ fontWeight: 600, color: "#171512", marginBottom: 4 }}>
+                  ติดตั้งครั้งแรกบนคอมใหม่ (ทำครั้งเดียวจบ)
+                </div>
+                <ol style={{ margin: 0, paddingLeft: 18 }}>
+                  <li>กดปุ่ม <b>ติดตั้ง Node.js LTS</b> แล้วกด Next จนเสร็จ</li>
+                  <li>กด <b>ดาวน์โหลดชุดโปรแกรมทั้งหมด (.zip)</b> → คลิกขวา <b>Extract All</b> ไว้ที่ Desktop หรือ <code>D:\189WeddingStudio</code></li>
+                  <li>ขอไฟล์ <b><code>.env</code></b> จากเจ้าของระบบ (ทาง USB/แชทส่วนตัว) มาวางข้างๆ <code>START_STUDIO.bat</code> <i>(ถ้ายังไม่วาง จะเปิดขึ้นคลาวด์ R2 ไม่ได้)</i></li>
+                </ol>
+                <div style={{ fontSize: 11.5, color: "#8A8479", marginTop: 6 }}>
+                  * ไฟล์ <code>.bat</code> อยู่ใน <code>.zip</code> เพื่อป้องกัน Chrome/Edge บล็อก — <b>ห้ามรันในโฟลเดอร์ Downloads โดยตรง</b> ต้องวางในโฟลเดอร์โปรแกรมก่อนครับ
+                </div>
+              </div>
+
               <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.8, color: "#443F37" }}>
-                <li><b><code>PREFLIGHT_CHECK.bat</code></b> — ตรวจ <code>.env</code>, เครื่องพิมพ์, R2 Cloud และ IP วง LAN</li>
-                <li><b><code>START_STUDIO.bat</code></b> — เปิด Local Engine (<code>:3001</code>) และ Operator UI (<code>:5173</code>)</li>
-                <li>ไปที่ <b>Sync &amp; FTP</b> → เลือกเครื่องพิมพ์ Dye-Sub (<b>4×6 Borderless</b>) → กด <b>พิมพ์ทดสอบ 1 แผ่น</b></li>
-                <li>เช็กเส้นตัดตรงกลาง 2×6, สีผิว, สระภาษาไทย และสแกน QR ด้วยมือถือ 4G</li>
+                <li><b><code>PREFLIGHT_CHECK.bat</code></b> — ตรวจ Node.js, <code>.env</code>, เครื่องพิมพ์, R2 Cloud และ IP วง LAN</li>
+                <li><b><code>START_STUDIO.bat</code></b> — เปิด Local Engine (<code>:3001</code>) และ Operator UI (<code>:5173</code>) <i>(ครั้งแรกจะติดตั้งให้อัตโนมัติ ~1–2 นาที แล้วเปิดเว็บให้เอง)</i></li>
+                <li><b>โหมดสแกน QR (ยังไม่พิมพ์):</b> ปิดสวิตช์ <b>สั่งพิมพ์ออกเครื่องทันที</b> → ปุ่มหลักจะเป็น <b>สร้าง QR เท่านั้น</b> ใช้งานได้เลยไม่ต้องต่อเครื่องพิมพ์</li>
+                <li><b>เมื่อพร้อมพิมพ์จริง:</b> ไปที่ <b>Sync &amp; FTP</b> → เลือก Dye-Sub (<b>4×6 Borderless</b>) → พิมพ์ทดสอบ 1 แผ่น เช็กเส้นตัด 2×6 และสระภาษาไทย</li>
               </ol>
+
               <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 12, background: "#F8F3E8", border: "1px solid #E7D9BD", fontSize: 12, color: "#6C5326", lineHeight: 1.6 }}>
-                <b>อุปกรณ์สำรองที่ควรพก:</b> สาย USB Printer สำรอง 1 เส้น, ปลั๊กพ่วงกันไฟกระชาก, กระดาษ/Ribbon สำรอง 1 ม้วน, Pocket Wi-Fi/Hotspot คนละค่าย, และ SSD สำรองข้อมูล
+                <b>อุปกรณ์สำรองที่ควรพก:</b> Pocket Wi-Fi/Hotspot คนละค่าย (สำคัญมากสำหรับโหมด QR-Only), สาย USB Printer สำรอง 1 เส้น, ปลั๊กพ่วงกันไฟกระชาก, กระดาษ/Ribbon สำรอง 1 ม้วน และ SSD สำรองข้อมูล
               </div>
             </div>
 
