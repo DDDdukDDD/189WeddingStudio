@@ -267,6 +267,7 @@ export async function composeStripJob(params: {
   adjustments?: SlotAdjustment[];
   branding?: EventBranding;
   digitalWatermarkText?: string;
+  digitalLogoPath?: string | null;
 }): Promise<ComposeResult> {
   const {
     uuid,
@@ -280,6 +281,7 @@ export async function composeStripJob(params: {
     adjustments = [],
     branding,
     digitalWatermarkText,
+    digitalLogoPath,
   } = params;
 
   const composites: sharp.OverlayOptions[] = [];
@@ -388,17 +390,48 @@ export async function composeStripJob(params: {
         height: template.canvasHeight,
       });
 
-  // Optional digital studio credit bar ONLY on guest download strip
-  if (digitalWatermarkText && digitalWatermarkText.trim()) {
+  // Optional digital studio credit bar + PNG logo ONLY on guest download strip
+  const hasLogo = Boolean(digitalLogoPath && fs.existsSync(digitalLogoPath));
+  if ((digitalWatermarkText && digitalWatermarkText.trim()) || hasLogo) {
     const stripW = isPostcard ? template.canvasWidth : Math.floor(template.canvasWidth / 2);
-    const barBuf = buildWatermarkBadgeSvg(stripW, digitalWatermarkText.trim());
-    stripPipe = stripPipe.composite([
-      {
-        input: barBuf,
+    const barH = hasLogo ? 56 : 38;
+    const barComposites: sharp.OverlayOptions[] = [];
+    if (digitalWatermarkText && digitalWatermarkText.trim()) {
+      const barBuf = buildWatermarkBadgeSvg(stripW, digitalWatermarkText.trim());
+      barComposites.push({
+        input: await sharp(barBuf)
+          .resize(stripW, barH, { fit: "fill" })
+          .png()
+          .toBuffer(),
         left: 0,
-        top: template.canvasHeight - 38,
-      },
-    ]);
+        top: template.canvasHeight - barH,
+      });
+    } else {
+      barComposites.push({
+        input: Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${stripW}" height="${barH}"><rect width="${stripW}" height="${barH}" fill="#171512" opacity="0.82"/></svg>`
+        ),
+        left: 0,
+        top: template.canvasHeight - barH,
+      });
+    }
+    if (hasLogo && digitalLogoPath) {
+      try {
+        const logoBuf = await sharp(digitalLogoPath)
+          .resize({ height: 34, width: 120, fit: "inside", withoutEnlargement: true })
+          .png()
+          .toBuffer();
+        const lm = await sharp(logoBuf).metadata();
+        barComposites.push({
+          input: logoBuf,
+          left: 16,
+          top: template.canvasHeight - barH + Math.round((barH - (lm.height || 34)) / 2),
+        });
+      } catch (err) {
+        console.warn("[Composer] Could not overlay studio logo PNG:", err);
+      }
+    }
+    stripPipe = stripPipe.composite(barComposites);
   }
 
   await stripPipe

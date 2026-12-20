@@ -10,6 +10,7 @@ import {
   type PhotoLabSettings,
   type PrintJobRecord,
   type PrintStatus,
+  type QualityFlag,
   type RawPhotoRecord,
   type StudioSettings,
   type UploadStatus,
@@ -92,6 +93,17 @@ export function initDb(): Database.Database {
   ensureColumn("print_jobs", "scan_count", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("print_jobs", "download_count", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("print_jobs", "created_by", "TEXT DEFAULT 'operator'");
+  ensureColumn("events", "folders_json", "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn("events", "active_folder", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("events", "cover_file", "TEXT");
+  ensureColumn("events", "logo_file", "TEXT");
+  ensureColumn("raw_photos", "folder", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("raw_photos", "quality_score", "INTEGER");
+  ensureColumn("raw_photos", "quality_flags", "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn("raw_photos", "sharpness", "INTEGER");
+  ensureColumn("raw_photos", "avg_luma", "INTEGER");
+  ensureColumn("raw_photos", "dhash", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("print_jobs", "folder", "TEXT NOT NULL DEFAULT ''");
 
   // Ensure default event always exists and backfill legacy rows
   const existing = db.prepare(`SELECT id FROM events LIMIT 1`).get();
@@ -221,6 +233,16 @@ export function updateStudioSettings(patch: Partial<StudioSettings>): StudioSett
   return getStudioSettings();
 }
 
+function safeParseStringArray(raw: any): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(String(raw));
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string" && x.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
 // ==================== EVENTS ====================
 function mapEventRow(r: any): EventProfile {
   return {
@@ -232,6 +254,14 @@ function mapEventRow(r: any): EventProfile {
     themeAccent: r.theme_accent || "#A68449",
     pdpaEnabled: Boolean(r.pdpa_enabled),
     expiresAt: r.expires_at ?? null,
+    folders: safeParseStringArray(r.folders_json),
+    activeFolder: r.active_folder || "",
+    coverUrl: r.cover_file
+      ? `/media/events/${r.id}/cover?f=${encodeURIComponent(r.cover_file)}`
+      : null,
+    logoUrl: r.logo_file
+      ? `/media/events/${r.id}/logo?f=${encodeURIComponent(r.logo_file)}`
+      : null,
     createdAt: r.created_at,
   };
 }
@@ -282,10 +312,28 @@ export function createEvent(input: {
 export function updateEvent(id: string, patch: Partial<EventProfile>): EventProfile | null {
   const current = getEventById(id);
   if (!current) return null;
+  const nextFolders =
+    patch.folders !== undefined
+      ? Array.from(
+          new Set(
+            patch.folders
+              .map((f) => String(f || "").trim().slice(0, 40))
+              .filter(Boolean)
+          )
+        )
+      : current.folders;
+  const nextActiveFolder =
+    patch.activeFolder !== undefined
+      ? nextFolders.includes(patch.activeFolder)
+        ? patch.activeFolder
+        : ""
+      : current.activeFolder && nextFolders.includes(current.activeFolder)
+      ? current.activeFolder
+      : "";
   db.prepare(`
     UPDATE events
     SET name = ?, date_text = ?, studio_credit = ?, watermark_enabled = ?,
-        theme_accent = ?, pdpa_enabled = ?, expires_at = ?
+        theme_accent = ?, pdpa_enabled = ?, expires_at = ?, folders_json = ?, active_folder = ?
     WHERE id = ?
   `).run(
     patch.name?.trim() || current.name,
@@ -295,9 +343,30 @@ export function updateEvent(id: string, patch: Partial<EventProfile>): EventProf
     patch.themeAccent || current.themeAccent,
     patch.pdpaEnabled !== undefined ? (patch.pdpaEnabled ? 1 : 0) : current.pdpaEnabled ? 1 : 0,
     patch.expiresAt !== undefined ? patch.expiresAt : current.expiresAt,
+    JSON.stringify(nextFolders),
+    nextActiveFolder,
     id
   );
   return getEventById(id);
+}
+
+export function setEventMediaFile(
+  id: string,
+  kind: "cover" | "logo",
+  filename: string | null
+): EventProfile | null {
+  const col = kind === "cover" ? "cover_file" : "logo_file";
+  const res = db.prepare(`UPDATE events SET ${col} = ? WHERE id = ?`).run(filename, id);
+  if (res.changes === 0) return null;
+  return getEventById(id);
+}
+
+export function getEventMediaFilename(id: string, kind: "cover" | "logo"): string | null {
+  const col = kind === "cover" ? "cover_file" : "logo_file";
+  const row = db.prepare(`SELECT ${col} as f FROM events WHERE id = ?`).get(id) as
+    | { f: string | null }
+    | undefined;
+  return row?.f || null;
 }
 
 // ==================== RAW PHOTOS ====================
@@ -307,13 +376,40 @@ export function insertRawPhoto(photo: {
   filePath: string;
   thumbFile: string;
   capturedAt: string;
+  folder?: string;
+  qualityScore?: number | null;
+  qualityFlags?: QualityFlag[];
+  sharpness?: number | null;
+  avgLuma?: number | null;
+  dhash?: string;
 }): RawPhotoRecord | null {
-  const eventId = getActiveEvent().id;
+  const event = getActiveEvent();
+  const folder = photo.folder !== undefined ? photo.folder : event.activeFolder || "";
+  const qualityFlags = photo.qualityFlags ?? [];
   const stmt = db.prepare(`
-    INSERT OR IGNORE INTO raw_photos (id, filename, file_path, thumb_file, captured_at, hidden, event_id)
-    VALUES (@id, @filename, @filePath, @thumbFile, @capturedAt, 0, @eventId)
+    INSERT OR IGNORE INTO raw_photos (
+      id, filename, file_path, thumb_file, captured_at, hidden, event_id,
+      folder, quality_score, quality_flags, sharpness, avg_luma, dhash
+    )
+    VALUES (
+      @id, @filename, @filePath, @thumbFile, @capturedAt, 0, @eventId,
+      @folder, @qualityScore, @qualityFlags, @sharpness, @avgLuma, @dhash
+    )
   `);
-  const res = stmt.run({ ...photo, eventId });
+  const res = stmt.run({
+    id: photo.id,
+    filename: photo.filename,
+    filePath: photo.filePath,
+    thumbFile: photo.thumbFile,
+    capturedAt: photo.capturedAt,
+    eventId: event.id,
+    folder,
+    qualityScore: photo.qualityScore ?? null,
+    qualityFlags: JSON.stringify(qualityFlags),
+    sharpness: photo.sharpness ?? null,
+    avgLuma: photo.avgLuma ?? null,
+    dhash: photo.dhash ?? "",
+  });
   if (res.changes === 0) return null;
   return {
     id: photo.id,
@@ -323,7 +419,12 @@ export function insertRawPhoto(photo: {
     rawUrl: `/media/raw/${photo.id}`,
     capturedAt: photo.capturedAt,
     hidden: false,
-    eventId,
+    eventId: event.id,
+    folder,
+    qualityScore: photo.qualityScore ?? null,
+    qualityFlags,
+    sharpness: photo.sharpness ?? null,
+    avgLuma: photo.avgLuma ?? null,
   };
 }
 
@@ -337,8 +438,16 @@ function mapPhotoRow(r: any): RawPhotoRecord {
     capturedAt: r.captured_at,
     hidden: Boolean(r.hidden),
     eventId: r.event_id || "default-event",
+    folder: r.folder || "",
+    qualityScore: r.quality_score ?? null,
+    qualityFlags: safeParseStringArray(r.quality_flags) as QualityFlag[],
+    sharpness: r.sharpness ?? null,
+    avgLuma: r.avg_luma ?? null,
   };
 }
+
+const PHOTO_SELECT_COLS =
+  "id, filename, file_path, thumb_file, captured_at, hidden, event_id, folder, quality_score, quality_flags, sharpness, avg_luma";
 
 export function listRawPhotos(
   limit = 1000,
@@ -356,7 +465,7 @@ export function listRawPhotos(
   params.push(limit);
   const rows = db
     .prepare(
-      `SELECT id, filename, file_path, thumb_file, captured_at, hidden, event_id
+      `SELECT ${PHOTO_SELECT_COLS}
        FROM raw_photos ${where} ORDER BY captured_at DESC LIMIT ?`
     )
     .all(...params) as any[];
@@ -402,9 +511,40 @@ export function setRawPhotoHidden(id: string, hidden: boolean): RawPhotoRecord |
     .run(hidden ? 1 : 0, id);
   if (res.changes === 0) return null;
   const row = db
+    .prepare(`SELECT ${PHOTO_SELECT_COLS} FROM raw_photos WHERE id = ?`)
+    .get(id) as any;
+  return row ? mapPhotoRow(row) : null;
+}
+
+export function setRawPhotoFolder(id: string, folder: string): RawPhotoRecord | null {
+  const res = db
+    .prepare(`UPDATE raw_photos SET folder = ? WHERE id = ?`)
+    .run(String(folder || "").trim().slice(0, 40), id);
+  if (res.changes === 0) return null;
+  const row = db
+    .prepare(`SELECT ${PHOTO_SELECT_COLS} FROM raw_photos WHERE id = ?`)
+    .get(id) as any;
+  return row ? mapPhotoRow(row) : null;
+}
+
+export function getEventDhashes(eventId: string): Array<{ id: string; dhash: string }> {
+  return db
+    .prepare(`SELECT id, dhash FROM raw_photos WHERE event_id = ? AND dhash != '' ORDER BY captured_at ASC`)
+    .all(eventId) as Array<{ id: string; dhash: string }>;
+}
+
+export function updateRawPhotoQuality(
+  id: string,
+  q: { sharpness: number; avgLuma: number; dhash: string; qualityScore: number; qualityFlags: QualityFlag[] }
+): RawPhotoRecord | null {
+  const res = db
     .prepare(
-      `SELECT id, filename, file_path, thumb_file, captured_at, hidden, event_id FROM raw_photos WHERE id = ?`
+      `UPDATE raw_photos SET sharpness = ?, avg_luma = ?, dhash = ?, quality_score = ?, quality_flags = ? WHERE id = ?`
     )
+    .run(q.sharpness, q.avgLuma, q.dhash, q.qualityScore, JSON.stringify(q.qualityFlags), id);
+  if (res.changes === 0) return null;
+  const row = db
+    .prepare(`SELECT ${PHOTO_SELECT_COLS} FROM raw_photos WHERE id = ?`)
     .get(id) as any;
   return row ? mapPhotoRow(row) : null;
 }
@@ -414,7 +554,7 @@ export function getRawPhotosByIds(ids: string[]): RawPhotoRecord[] {
   const placeholders = ids.map(() => "?").join(",");
   const rows = db
     .prepare(
-      `SELECT id, filename, file_path, thumb_file, captured_at, hidden, event_id
+      `SELECT ${PHOTO_SELECT_COLS}
        FROM raw_photos WHERE id IN (${placeholders})`
     )
     .all(...ids) as any[];
@@ -441,6 +581,7 @@ function mapJobRow(r: any): PrintJobRecord {
     uploadStatus: r.upload_status as UploadStatus,
     templateId: r.template_id ?? null,
     eventId: r.event_id ?? "default-event",
+    folder: r.folder || "",
     filter: (r.filter || "original") as PhotoFilter,
     retryCount: Number(r.retry_count || 0),
     scanCount: Number(r.scan_count || 0),
@@ -464,6 +605,7 @@ export function insertPrintJob(job: {
   uploadStatus: UploadStatus;
   templateId: string;
   eventId: string;
+  folder?: string;
   filter: PhotoFilter;
   createdBy: string;
   createdAt: string;
@@ -472,14 +614,15 @@ export function insertPrintJob(job: {
     INSERT INTO print_jobs (
       id, uuid, photo_ids, copies, print_file, strip_file,
       guest_url, local_guest_url, print_status, upload_status,
-      template_id, event_id, filter, created_by, archived, created_at
+      template_id, event_id, folder, filter, created_by, archived, created_at
     ) VALUES (
       @id, @uuid, @photoIds, @copies, @printFile, @stripFile,
       @guestUrl, @localGuestUrl, @printStatus, @uploadStatus,
-      @templateId, @eventId, @filter, @createdBy, 0, @createdAt
+      @templateId, @eventId, @folder, @filter, @createdBy, 0, @createdAt
     )
   `).run({
     ...job,
+    folder: job.folder || "",
     photoIds: JSON.stringify(job.photoIds),
   });
 
@@ -666,6 +809,10 @@ export function resetSessionTables(): { archivedJobs: number; hiddenPhotos: numb
   const totalRaw = getTotalPrintedSheetsRaw();
   setSetting("sheetsBaseline", totalRaw);
   return { archivedJobs: j.changes, hiddenPhotos: p.changes };
+}
+
+export function getDb(): Database.Database {
+  return db;
 }
 
 export function getDbFilePath(): string {

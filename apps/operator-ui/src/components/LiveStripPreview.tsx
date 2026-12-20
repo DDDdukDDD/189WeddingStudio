@@ -272,10 +272,10 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
       <div
         className={`relative w-full overflow-hidden rounded-[6px] shadow-strip select-none transition-all duration-300 ease-studio ${
           isLandscape
-            ? "max-w-[360px]"
+            ? "max-w-[490px]"
             : isPostcard
-            ? "max-w-[248px]"
-            : "max-w-[188px]"
+            ? "max-w-[332px]"
+            : "max-w-[232px]"
         }`}
         style={{
           aspectRatio: `${viewWidth} / ${height}`,

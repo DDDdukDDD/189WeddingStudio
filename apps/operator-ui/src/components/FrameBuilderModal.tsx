@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import type { SlotRect, TemplateSummary } from "@backdrop/shared";
 import { IconCheck, IconPlus, IconTrash, IconUpload, IconX } from "./Icons";
+import { apiFetch } from "../lib/auth";
 
 interface FrameBuilderModalProps {
   engineUrl: string;
@@ -162,7 +163,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
     setSaving(true);
     setErrMsg("");
     try {
-      const res = await fetch(`${engineUrl}/api/templates`, {
+      const res = await apiFetch(`${engineUrl}/api/templates`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -33,6 +33,8 @@ import {
   getAlbumAnalytics,
   getDbFilePath,
   getEventById,
+  getEventDhashes,
+  getEventMediaFilename,
   getPrintFilePath,
   getPrintJobById,
   getPrintJobByUuid,
@@ -50,11 +52,15 @@ import {
   recoverPrintJobs,
   resetFailedUploads,
   resetSessionTables,
+  setEventMediaFile,
+  setRawPhotoFolder,
   setRawPhotoHidden,
   updateEvent,
   updatePrintStatus,
+  updateRawPhotoQuality,
   updateStudioSettings,
 } from "./db.js";
+import { analyzePhotoQuality } from "./pic-guard.js";
 import { startWatchFolder } from "./watcher.js";
 import { composeStripJob } from "./composer.js";
 import {
@@ -67,17 +73,52 @@ import { startCloudSyncWorker, triggerImmediateSync } from "./uploader.js";
 import { configureFtpServer, getFtpStatus } from "./ftp-server.js";
 import { deleteLutById, listLuts, saveLutFile } from "./lut.js";
 import { buildZipBuffer } from "./zip.js";
+import {
+  attemptLogin,
+  buildAuthStatus,
+  extractBearerToken,
+  getAuthRoleFromReq,
+  initAuth,
+  requireRole,
+  resolveAuthState,
+  revokeAllSessions,
+  revokeSession,
+  updateAuthConfig,
+} from "./auth.js";
 
 ensureRuntimeDirs();
 initDb();
+initAuth();
 
 const app = express();
-app.use(cors());
+app.use(
+  cors({
+    origin: true,
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
 app.use(express.json({ limit: "30mb" }));
 
 const server = http.createServer(app);
 const io = new SocketIOServer(server, {
   cors: { origin: "*" },
+});
+
+io.use((socket, next) => {
+  const token =
+    typeof socket.handshake.auth?.token === "string"
+      ? socket.handshake.auth.token
+      : "";
+  const st = resolveAuthState(
+    socket.handshake.headers,
+    socket.handshake.address,
+    token
+  );
+  if (!st.authenticated) {
+    return next(new Error("Unauthorized"));
+  }
+  socket.data.role = st.role;
+  next();
 });
 
 const lanIp = getLanIp();
@@ -170,6 +211,17 @@ app.get("/media/templates/:id/frame", (req, res) => {
   }
 });
 
+app.get("/media/events/:id/:kind", (req, res) => {
+  const kind = req.params.kind === "cover" ? "cover" : req.params.kind === "logo" ? "logo" : null;
+  if (!kind) return res.status(404).end();
+  const filename = getEventMediaFilename(req.params.id, kind);
+  if (!filename) return res.status(404).end();
+  const filePath = path.join(config.dataDir, "events", path.basename(filename));
+  if (!fs.existsSync(filePath)) return res.status(404).end();
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.sendFile(filePath);
+});
+
 app.get("/media/raw/:id", (req, res) => {
   const filePath = getRawPhotoFilePathById(req.params.id);
   if (!filePath || !fs.existsSync(filePath)) {
@@ -219,31 +271,89 @@ if (recoverable.length > 0) {
   }
 }
 
+// ==================== AUTH API ====================
+app.get("/api/auth/status", (req, res) => {
+  res.json(buildAuthStatus(req.headers, req.socket.remoteAddress));
+});
+
+app.post("/api/auth/login", (req, res) => {
+  const { role = "operator", passcode = "" } = (req.body || {}) as {
+    role?: string;
+    passcode?: string;
+  };
+  const result = attemptLogin(role, passcode, req.headers, req.socket.remoteAddress);
+  if (!result.ok) {
+    return res.status(result.status).json({ error: result.error });
+  }
+  res.json({
+    ok: true,
+    token: result.token,
+    role: result.role,
+    expiresAt: result.expiresAt,
+  });
+});
+
+app.post("/api/auth/logout", (req, res) => {
+  const token = extractBearerToken(req.headers);
+  revokeSession(token);
+  res.json({ ok: true });
+});
+
+app.put("/api/auth/config", requireRole(["operator"]), (req, res) => {
+  try {
+    const currentToken = (req as any).authToken || extractBearerToken(req.headers);
+    const result = updateAuthConfig(req.body || {}, currentToken);
+    res.json({
+      ok: true,
+      ...result.status,
+      issuedToken: result.issuedToken,
+      authStatus: buildAuthStatus(
+        result.issuedToken
+          ? { ...req.headers, authorization: `Bearer ${result.issuedToken}` }
+          : req.headers,
+        req.socket.remoteAddress
+      ),
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Invalid auth settings" });
+  }
+});
+
+app.post("/api/auth/revoke-all", requireRole(["operator"]), (req, res) => {
+  const currentToken = (req as any).authToken || extractBearerToken(req.headers);
+  revokeAllSessions(currentToken || undefined);
+  res.json({ ok: true, authStatus: buildAuthStatus(req.headers, req.socket.remoteAddress) });
+});
+
 // ==================== REST API ====================
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", (req, res) => {
+  const st = resolveAuthState(req.headers, req.socket.remoteAddress);
+  if (!st.authenticated) {
+    return res.json({ ok: true, authRequired: true });
+  }
   res.json(buildHealthPayload());
 });
 
-app.get("/api/analytics", (req, res) => {
+app.get("/api/analytics", requireRole(["operator"]), (req, res) => {
   const eventId =
     typeof req.query.eventId === "string" ? req.query.eventId : getActiveEvent().id;
   res.json(getAlbumAnalytics(eventId));
 });
 
-app.get("/api/ftp/status", (_req, res) => {
+app.get("/api/ftp/status", requireRole(["operator"]), (_req, res) => {
   const st = getStudioSettings();
   res.json(getFtpStatus(st.ftpEnabled));
 });
 
 // Multi-Event APIs
-app.get("/api/events", (_req, res) => {
+app.get("/api/events", requireRole(["operator", "cowork", "sharing"]), (_req, res) => {
   res.json({
     activeEventId: getActiveEvent().id,
     events: listEvents(),
   });
 });
 
-app.post("/api/events", (req, res) => {
+app.post("/api/events", requireRole(["operator"]), (req, res) => {
   try {
     const created = createEvent(req.body || {});
     if (req.body?.activate !== false) {
@@ -265,14 +375,14 @@ app.post("/api/events", (req, res) => {
   }
 });
 
-app.put("/api/events/:id", (req, res) => {
+app.put("/api/events/:id", requireRole(["operator"]), (req, res) => {
   const updated = updateEvent(req.params.id, req.body as Partial<EventProfile>);
   if (!updated) return res.status(404).json({ error: "Event not found" });
   io.emit("event:changed", updated);
   res.json(updated);
 });
 
-app.post("/api/events/:id/activate", (req, res) => {
+app.post("/api/events/:id/activate", requireRole(["operator"]), (req, res) => {
   const target = getEventById(req.params.id);
   if (!target) return res.status(404).json({ error: "Event not found" });
   const st = updateStudioSettings({ activeEventId: target.id });
@@ -281,12 +391,89 @@ app.post("/api/events/:id/activate", (req, res) => {
   res.json({ ok: true, activeEvent: target, settings: st });
 });
 
-app.get("/api/templates", (_req, res) => {
+app.post("/api/events/:id/cover", requireRole(["operator"]), async (req, res) => {
+  try {
+    const evt = getEventById(req.params.id);
+    if (!evt) return res.status(404).json({ error: "Event not found" });
+    const { dataUrl } = (req.body || {}) as { dataUrl?: string };
+    const m = dataUrl?.match(/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i);
+    if (!m) return res.status(400).json({ error: "รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP" });
+    const filename = `${evt.id}_cover_${Date.now().toString(36)}.jpg`;
+    const dest = path.join(config.dataDir, "events", filename);
+    const oldFile = getEventMediaFilename(evt.id, "cover");
+    await sharp(Buffer.from(m[2], "base64"))
+      .rotate()
+      .resize({ width: 1800, height: 900, fit: "cover" })
+      .jpeg({ quality: 86, mozjpeg: true })
+      .toFile(dest);
+    const updated = setEventMediaFile(evt.id, "cover", filename);
+    if (oldFile) {
+      const oldPath = path.join(config.dataDir, "events", path.basename(oldFile));
+      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+    }
+    io.emit("event:changed", updated);
+    res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Upload cover failed" });
+  }
+});
+
+app.delete("/api/events/:id/cover", requireRole(["operator"]), (req, res) => {
+  const oldFile = getEventMediaFilename(req.params.id, "cover");
+  if (oldFile) {
+    const oldPath = path.join(config.dataDir, "events", path.basename(oldFile));
+    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+  }
+  const updated = setEventMediaFile(req.params.id, "cover", null);
+  if (!updated) return res.status(404).json({ error: "Event not found" });
+  io.emit("event:changed", updated);
+  res.json(updated);
+});
+
+app.post("/api/events/:id/logo", requireRole(["operator"]), async (req, res) => {
+  try {
+    const evt = getEventById(req.params.id);
+    if (!evt) return res.status(404).json({ error: "Event not found" });
+    const { dataUrl } = (req.body || {}) as { dataUrl?: string };
+    const m = dataUrl?.match(/^data:image\/(png|webp|jpeg|jpg);base64,(.+)$/i);
+    if (!m) return res.status(400).json({ error: "รองรับเฉพาะไฟล์ PNG, WEBP หรือ JPG" });
+    const filename = `${evt.id}_logo_${Date.now().toString(36)}.png`;
+    const dest = path.join(config.dataDir, "events", filename);
+    const oldFile = getEventMediaFilename(evt.id, "logo");
+    await sharp(Buffer.from(m[2], "base64"))
+      .resize({ width: 600, height: 240, fit: "inside", withoutEnlargement: true })
+      .png()
+      .toFile(dest);
+    const updated = setEventMediaFile(evt.id, "logo", filename);
+    if (oldFile) {
+      const oldPath = path.join(config.dataDir, "events", path.basename(oldFile));
+      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+    }
+    io.emit("event:changed", updated);
+    res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Upload logo failed" });
+  }
+});
+
+app.delete("/api/events/:id/logo", requireRole(["operator"]), (req, res) => {
+  const oldFile = getEventMediaFilename(req.params.id, "logo");
+  if (oldFile) {
+    const oldPath = path.join(config.dataDir, "events", path.basename(oldFile));
+    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+  }
+  const updated = setEventMediaFile(req.params.id, "logo", null);
+  if (!updated) return res.status(404).json({ error: "Event not found" });
+  io.emit("event:changed", updated);
+  res.json(updated);
+});
+
+app.get("/api/templates", requireRole(["operator", "cowork", "sharing"]), (_req, res) => {
   res.json(listTemplates());
 });
 
 // ==================== VISUAL FRAME BUILDER API ====================
-app.post("/api/templates", async (req, res) => {
+app.post("/api/templates", requireRole(["operator"]), async (req, res) => {
   try {
     const {
       name,
@@ -416,7 +603,7 @@ app.post("/api/templates", async (req, res) => {
   }
 });
 
-app.delete("/api/templates/:id", (req, res) => {
+app.delete("/api/templates/:id", requireRole(["operator"]), (req, res) => {
   const safeId = path.basename(req.params.id);
   if (!safeId.startsWith("custom-")) {
     return res.status(400).json({ error: "ไม่สามารถลบเทมเพลตมาตรฐานของระบบได้" });
@@ -436,11 +623,11 @@ app.delete("/api/templates/:id", (req, res) => {
 });
 
 // ==================== .CUBE LUT PRESET API ====================
-app.get("/api/luts", (_req, res) => {
+app.get("/api/luts", requireRole(["operator", "cowork"]), (_req, res) => {
   res.json(listLuts());
 });
 
-app.post("/api/luts", (req, res) => {
+app.post("/api/luts", requireRole(["operator"]), (req, res) => {
   try {
     const { filename, content } = req.body as { filename?: string; content?: string };
     if (!filename || !content) {
@@ -453,7 +640,7 @@ app.post("/api/luts", (req, res) => {
   }
 });
 
-app.delete("/api/luts/:id", (req, res) => {
+app.delete("/api/luts/:id", requireRole(["operator"]), (req, res) => {
   const ok = deleteLutById(req.params.id);
   if (!ok) return res.status(404).json({ error: "LUT not found" });
   const settings = getStudioSettings();
@@ -464,7 +651,7 @@ app.delete("/api/luts/:id", (req, res) => {
   res.json({ ok: true });
 });
 
-app.get("/api/template", (_req, res) => {
+app.get("/api/template", requireRole(["operator", "cowork", "sharing"]), (_req, res) => {
   try {
     res.json(getActiveTemplate().template);
   } catch (err: any) {
@@ -472,11 +659,20 @@ app.get("/api/template", (_req, res) => {
   }
 });
 
-app.get("/api/settings", (_req, res) => {
-  res.json(getStudioSettings());
+app.get("/api/settings", requireRole(["operator", "cowork", "sharing"]), (req, res) => {
+  const settings = getStudioSettings();
+  if (getAuthRoleFromReq(req) !== "operator") {
+    return res.json({
+      ...settings,
+      kioskPin: "",
+      ftpUser: "",
+      ftpPass: "",
+    });
+  }
+  res.json(settings);
 });
 
-app.put("/api/settings", async (req, res) => {
+app.put("/api/settings", requireRole(["operator"]), async (req, res) => {
   try {
     const patch = req.body as Partial<StudioSettings>;
     if (patch.activeTemplateId) {
@@ -507,14 +703,14 @@ app.put("/api/settings", async (req, res) => {
   }
 });
 
-app.post("/api/settings/reset-paper", (_req, res) => {
+app.post("/api/settings/reset-paper", requireRole(["operator"]), (_req, res) => {
   const baseline = getTotalPrintedSheetsRaw();
   const updated = updateStudioSettings({ sheetsBaseline: baseline });
   io.emit("settings:updated", updated);
   res.json(updated);
 });
 
-app.get("/api/printers", async (_req, res) => {
+app.get("/api/printers", requireRole(["operator"]), async (_req, res) => {
   const printers = await listSystemPrinters();
   const effective = resolveEffectivePrinter();
   res.json({
@@ -525,7 +721,7 @@ app.get("/api/printers", async (_req, res) => {
   });
 });
 
-app.post("/api/printers/test", async (_req, res) => {
+app.post("/api/printers/test", requireRole(["operator"]), async (_req, res) => {
   try {
     const { template } = getActiveTemplate();
     const albumUrl = `http://${lanIp}:${config.port}/album`;
@@ -548,7 +744,7 @@ app.post("/api/printers/test", async (_req, res) => {
   }
 });
 
-app.post("/api/photos/upload", async (req, res) => {
+app.post("/api/photos/upload", requireRole(["operator", "cowork"]), async (req, res) => {
   try {
     const { filename, dataUrl } = req.body as { filename?: string; dataUrl?: string };
     if (!filename || !dataUrl) {
@@ -600,7 +796,7 @@ function createSessionBackup(): { backupDir: string; stripsCopied: number } {
   return { backupDir, stripsCopied };
 }
 
-app.post("/api/system/backup", (_req, res) => {
+app.post("/api/system/backup", requireRole(["operator"]), (_req, res) => {
   try {
     const result = createSessionBackup();
     res.json({ ok: true, ...result });
@@ -609,7 +805,7 @@ app.post("/api/system/backup", (_req, res) => {
   }
 });
 
-app.post("/api/system/reset-session", (_req, res) => {
+app.post("/api/system/reset-session", requireRole(["operator"]), (_req, res) => {
   try {
     const backup = createSessionBackup();
     const reset = resetSessionTables();
@@ -621,14 +817,14 @@ app.post("/api/system/reset-session", (_req, res) => {
   }
 });
 
-app.get("/api/photos", (req, res) => {
+app.get("/api/photos", requireRole(["operator", "cowork"]), (req, res) => {
   const includeHidden = req.query.includeHidden === "true";
   const eventId =
     typeof req.query.eventId === "string" ? req.query.eventId : getActiveEvent().id;
   res.json(listRawPhotos(1000, includeHidden, eventId));
 });
 
-app.patch("/api/photos/:id/hidden", (req, res) => {
+app.patch("/api/photos/:id/hidden", requireRole(["operator"]), (req, res) => {
   const hidden = Boolean(req.body?.hidden);
   const updated = setRawPhotoHidden(req.params.id, hidden);
   if (!updated) return res.status(404).json({ error: "Photo not found" });
@@ -636,7 +832,44 @@ app.patch("/api/photos/:id/hidden", (req, res) => {
   res.json(updated);
 });
 
-app.get("/api/jobs", (req, res) => {
+app.patch("/api/photos/:id/folder", requireRole(["operator", "cowork"]), (req, res) => {
+  const folder = String(req.body?.folder || "").trim().slice(0, 40);
+  const updated = setRawPhotoFolder(req.params.id, folder);
+  if (!updated) return res.status(404).json({ error: "Photo not found" });
+  io.emit("photo:updated", updated);
+  res.json(updated);
+});
+
+app.post("/api/photos/audit", requireRole(["operator", "cowork"]), async (req, res) => {
+  try {
+    const eventId =
+      typeof req.body?.eventId === "string" ? req.body.eventId : getActiveEvent().id;
+    const allPhotos = listRawPhotos(1000, true, eventId).reverse(); // oldest first for duplicate detection
+    const seenHashes: Array<{ id: string; dhash: string }> = [];
+    let scanned = 0;
+    let flagged = 0;
+
+    for (const p of allPhotos) {
+      if (!fs.existsSync(p.filePath)) continue;
+      try {
+        const result = await analyzePhotoQuality(p.filePath, seenHashes, p.id);
+        updateRawPhotoQuality(p.id, result);
+        seenHashes.push({ id: p.id, dhash: result.dhash });
+        scanned++;
+        if (result.qualityFlags.length > 0) flagged++;
+      } catch (err) {
+        console.warn(`[PicGuard] Failed on ${p.filename}:`, err);
+      }
+    }
+    const updatedList = listRawPhotos(1000, true, eventId);
+    io.emit("event:changed", getActiveEvent());
+    res.json({ ok: true, scanned, flagged, photos: updatedList });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Pic Guard audit failed" });
+  }
+});
+
+app.get("/api/jobs", requireRole(["operator", "cowork", "sharing"]), (req, res) => {
   const eventId =
     typeof req.query.eventId === "string" ? req.query.eventId : getActiveEvent().id;
   res.json(listPrintJobs(500, eventId));
@@ -644,7 +877,7 @@ app.get("/api/jobs", (req, res) => {
 
 const ALLOWED_FILTERS = new Set<PhotoFilter>(["original", "warm", "bw", "fade"]);
 
-app.post("/api/jobs/compose", async (req, res) => {
+app.post("/api/jobs/compose", requireRole(["operator", "cowork"]), async (req, res) => {
   try {
     const {
       photoIds,
@@ -693,6 +926,14 @@ app.post("/api/jobs/compose", async (req, res) => {
       ? buildGuestPhotoUrl(config.publicBaseUrl, uuid)
       : localGuestUrl;
 
+    const logoFilename = activeEvent.watermarkEnabled
+      ? getEventMediaFilename(activeEvent.id, "logo")
+      : null;
+    const digitalLogoPath = logoFilename
+      ? path.join(config.dataDir, "events", path.basename(logoFilename))
+      : null;
+    const primaryFolder = photos[0]?.folder || activeEvent.activeFolder || "";
+
     const { printFilePath, printPdfPath, stripFilePath } = await composeStripJob({
       uuid,
       photoPaths: photos.map((p) => p.filePath),
@@ -705,10 +946,15 @@ app.post("/api/jobs/compose", async (req, res) => {
       adjustments: Array.isArray(adjustments) ? adjustments : [],
       branding: settings.branding,
       digitalWatermarkText: activeEvent.watermarkEnabled ? activeEvent.studioCredit : undefined,
+      digitalLogoPath,
     });
 
+    const callerRole = getAuthRoleFromReq(req);
+    const effectiveCreatedBy = callerRole === "cowork" ? "cowork" : createdBy === "cowork" ? "cowork" : "operator";
     const safeCopies = Math.max(1, Math.min(10, Number(copies) || 1));
-    const needsApproval = Boolean(awaitApproval && !settings.autoPrintCowork);
+    const needsApproval = Boolean(
+      (awaitApproval || callerRole === "cowork") && !settings.autoPrintCowork
+    );
 
     const job = insertPrintJob({
       id,
@@ -727,8 +973,9 @@ app.post("/api/jobs/compose", async (req, res) => {
       uploadStatus: cloudEnabled ? "pending" : "skipped",
       templateId: template.id,
       eventId: activeEvent.id,
+      folder: primaryFolder,
       filter: safeFilter,
-      createdBy: createdBy === "cowork" ? "cowork" : "operator",
+      createdBy: effectiveCreatedBy,
       createdAt: new Date().toISOString(),
     });
 
@@ -756,7 +1003,7 @@ app.post("/api/jobs/compose", async (req, res) => {
   }
 });
 
-app.post("/api/jobs/:id/approve", (req, res) => {
+app.post("/api/jobs/:id/approve", requireRole(["operator"]), (req, res) => {
   const { id } = req.params;
   const job = getPrintJobById(id);
   if (!job) return res.status(404).json({ error: "Job not found" });
@@ -780,7 +1027,7 @@ app.post("/api/jobs/:id/approve", (req, res) => {
   res.json({ ok: true, job: updated });
 });
 
-app.post("/api/jobs/:id/reprint", (req, res) => {
+app.post("/api/jobs/:id/reprint", requireRole(["operator"]), (req, res) => {
   const { id } = req.params;
   const copies = Math.max(1, Math.min(10, Number(req.body?.copies) || 1));
   const filePath = getPrintFilePath(id);
@@ -801,14 +1048,14 @@ app.post("/api/jobs/:id/reprint", (req, res) => {
   res.json({ ok: true, id, copies });
 });
 
-app.delete("/api/jobs/:id", (req, res) => {
+app.delete("/api/jobs/:id", requireRole(["operator"]), (req, res) => {
   const ok = archivePrintJob(req.params.id);
   if (!ok) return res.status(404).json({ error: "Job not found" });
   io.emit("job:archived", req.params.id);
   res.json({ ok: true });
 });
 
-app.post("/api/sync/retry", (_req, res) => {
+app.post("/api/sync/retry", requireRole(["operator"]), (_req, res) => {
   const resetCount = resetFailedUploads();
   if (cloudEnabled) triggerImmediateSync();
   res.json({ ok: true, resetCount, cloudEnabled });
@@ -875,6 +1122,25 @@ app.get("/album", (_req, res) => {
     Boolean(activeEvent.expiresAt) &&
     new Date(activeEvent.expiresAt!).getTime() < Date.now();
 
+  const usedFolders = Array.from(
+    new Set([
+      ...activeEvent.folders,
+      ...jobs.map((j) => j.folder || "").filter(Boolean),
+    ])
+  );
+  const folderBarHtml =
+    usedFolders.length > 0 && !expired
+      ? `<div class="zones">
+          <button class="zone active" data-zone="">ทั้งหมด (${jobs.length})</button>
+          ${usedFolders
+            .map((f) => {
+              const cnt = jobs.filter((j) => (j.folder || "") === f).length;
+              return `<button class="zone" data-zone="${escapeHtml(f)}">${escapeHtml(f)} (${cnt})</button>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
   const cardsHtml = expired
     ? `<div class="empty">อัลบั้มนี้หมดอายุการเข้าถึงแล้ว กรุณาติดต่อทีมช่างภาพ</div>`
     : jobs.length === 0
@@ -882,12 +1148,18 @@ app.get("/album", (_req, res) => {
     : jobs
         .map(
           (j) =>
-            `<a class="card" href="/p/${j.uuid}">
+            `<a class="card" href="/p/${j.uuid}" data-folder="${escapeHtml(j.folder || "")}">
               <img src="${j.stripFileUrl}" alt="#${j.uuid}" loading="lazy" />
-              <span>#${j.uuid.slice(0, 8)}</span>
+              <span>#${j.uuid.slice(0, 8)}${j.folder ? " • " + escapeHtml(j.folder) : ""}</span>
             </a>`
         )
         .join("");
+
+  const logoHtml = activeEvent.logoUrl
+    ? `<img class="logo-img" src="${escapeHtml(activeEvent.logoUrl)}" alt="${escapeHtml(activeEvent.studioCredit || "Logo")}" />`
+    : `<div class="seal">189</div>`;
+
+  const hasCover = Boolean(activeEvent.coverUrl);
 
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.send(`<!doctype html>
@@ -909,26 +1181,46 @@ app.get("/album", (_req, res) => {
         radial-gradient(ellipse 90% 42% at 50% -8%, rgba(158, 124, 68, 0.09), transparent 70%),
         #F9F7F3;
       color: #171512;
-      padding: 36px 16px 56px;
+      padding: ${hasCover ? "0 0 56px" : "36px 16px 56px"};
       -webkit-font-smoothing: antialiased;
     }
-    header { max-width: 1120px; margin: 0 auto 34px; text-align: center; }
+    .hero {
+      position: relative; max-width: 1120px; margin: 0 auto 30px; min-height: 290px;
+      border-radius: 0 0 28px 28px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+      background: #1A1815; box-shadow: 0 20px 50px rgba(23,21,18,0.16);
+    }
+    .hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.72; }
+    .hero-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(16,14,11,0.45) 0%, rgba(16,14,11,0.72) 100%); }
+    .hero header { position: relative; z-index: 2; padding: 48px 20px; color: #FAF8F4; margin: 0; }
+    .hero .brand { color: #E5C98E; }
+    .hero .brand::before, .hero .brand::after { background: #E5C98E; }
+    .hero p.sub { color: rgba(250,248,244,0.82); }
+    .hero .credit { background: rgba(23,21,18,0.55); color: #FAF8F4; border-color: rgba(255,255,255,0.22); }
+    .hero .zip-btn { background: #FAF8F4; color: #171512; }
+    .hero .zip-btn:hover { background: #FFFFFF; }
+    .hero .seal { background: rgba(23,21,18,0.55); border-color: rgba(229,201,142,0.6); color: #E5C98E; }
+    header { max-width: 1120px; margin: 0 auto 26px; text-align: center; padding: 0 16px; }
+    .logo-img { max-height: 48px; max-width: 180px; margin: 0 auto 12px; display: block; object-fit: contain; }
     .seal {
-      width: 40px; height: 40px; margin: 0 auto 12px; border-radius: 12px;
-      border: 1px solid rgba(158,124,68,0.4); background: #FBF8F2;
+      width: 42px; height: 42px; margin: 0 auto 12px; border-radius: 12px;
+      border: 1px solid rgba(158,124,68,0.45); background: #FBF8F2;
       color: ${accent}; display: flex; align-items: center; justify-content: center;
-      font-family: "Cormorant Garamond", Georgia, serif; font-size: 17px; font-weight: 600;
+      font-family: "Cormorant Garamond", Georgia, serif; font-size: 18px; font-weight: 600;
     }
     .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: ${accent}; font-weight: 500; }
     .brand::before, .brand::after { content: ""; width: 20px; height: 1px; background: ${accent}; opacity: 0.45; }
-    h1 { font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 38px; margin: 10px 0 4px; letter-spacing: 0.01em; }
+    h1 { font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 40px; margin: 10px 0 4px; letter-spacing: 0.01em; }
     p.sub { margin: 0; font-size: 13px; font-weight: 300; color: #6A645B; }
     .credit { margin-top: 10px; display: inline-block; font-size: 10.5px; letter-spacing: 0.08em; color: #6A645B; border: 1px solid #E8E2D7; background: #FFFFFF; padding: 5px 14px; border-radius: 999px; }
     .zip-btn { margin-top: 16px; display: inline-flex; align-items: center; gap: 6px; background: #171512; color: #FAF8F4; text-decoration: none; font-size: 12.5px; font-weight: 500; letter-spacing: 0.02em; padding: 11px 22px; border-radius: 12px; transition: background 0.2s ease, box-shadow 0.2s ease; }
     .zip-btn:hover { background: #2C2822; box-shadow: 0 10px 24px rgba(23,21,18,0.12); }
+    .zones { max-width: 1120px; margin: 0 auto 22px; padding: 0 16px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .zone { border: 1px solid #E4DDD0; background: #FFFFFF; color: #6A645B; font-family: inherit; font-size: 12px; font-weight: 500; padding: 7px 14px; border-radius: 999px; cursor: pointer; transition: all 0.18s ease; }
+    .zone.active { background: #171512; color: #FAF8F4; border-color: #171512; }
     .grid {
       max-width: 1120px;
       margin: 0 auto;
+      padding: 0 16px;
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
       gap: 16px;
@@ -955,16 +1247,32 @@ app.get("/album", (_req, res) => {
   </style>
 </head>
 <body>
+  ${hasCover ? `<div class="hero"><img class="hero-bg" src="${escapeHtml(activeEvent.coverUrl!)}" alt="" /><div class="hero-scrim"></div>` : ""}
   <header>
-    <div class="seal">189</div>
+    ${logoHtml}
     <div class="brand">Event Photo Album</div>
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${activeEvent.dateText ? escapeHtml(activeEvent.dateText) + " • " : ""}ทั้งหมด ${jobs.length} ภาพ (แตะเพื่อดูขนาดเต็ม &amp; โหลดรูปเดี่ยว)</p>
     ${activeEvent.studioCredit ? `<div class="credit">Captured by ${escapeHtml(activeEvent.studioCredit)}</div>` : ""}
     ${jobs.length > 0 && !expired ? `<div><a class="zip-btn" href="/api/album/download.zip?eventId=${activeEvent.id}">ดาวน์โหลดทั้งหมด (.zip)</a></div>` : ""}
   </header>
+  ${hasCover ? `</div>` : ""}
+  ${folderBarHtml}
   <main class="grid">${cardsHtml}</main>
   <footer>${activeEvent.expiresAt ? `Expires ${escapeHtml(activeEvent.expiresAt.slice(0, 10))} • ` : ""}189 Wedding Studio</footer>
+  <script>
+    const buttons = document.querySelectorAll('.zone');
+    const cards = document.querySelectorAll('.card[data-folder]');
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const z = btn.getAttribute('data-zone') || '';
+        buttons.forEach(b => b.classList.toggle('active', b === btn));
+        cards.forEach(c => {
+          c.style.display = (!z || (c.getAttribute('data-folder') || '') === z) ? 'flex' : 'none';
+        });
+      });
+    });
+  </script>
 </body>
 </html>`);
 });
@@ -1067,6 +1375,7 @@ app.get("/p/:uuid", (req, res) => {
   </style>
 </head>
 <body>
+  ${event.logoUrl ? `<img src="${escapeHtml(event.logoUrl)}" alt="${escapeHtml(event.studioCredit || "Logo")}" style="max-height:42px;max-width:160px;object-fit:contain;margin-bottom:8px;" />` : ""}
   <div class="brand">${escapeHtml(event.studioCredit || "189 Wedding Studio")}</div>
   <h1>${escapeHtml(displayTitle)}</h1>
   <p class="subtitle">ภาพที่ระลึกของคุณพร้อมสำหรับบันทึกแล้ว</p>

@@ -52,6 +52,8 @@ export interface EventBranding {
   showCustomText: boolean;
 }
 
+export type QualityFlag = "blurry" | "dark" | "overexposed" | "duplicate";
+
 export interface EventProfile {
   id: string;
   name: string;
@@ -61,6 +63,10 @@ export interface EventProfile {
   themeAccent: string;
   pdpaEnabled: boolean;
   expiresAt: string | null;
+  folders: string[];
+  activeFolder: string;
+  coverUrl: string | null;
+  logoUrl: string | null;
   createdAt: string;
 }
 
@@ -115,7 +121,12 @@ export interface RawPhotoRecord {
   capturedAt: string;
   hidden: boolean;
   eventId?: string;
+  folder?: string;
   usedCount?: number;
+  qualityScore?: number | null;
+  qualityFlags?: QualityFlag[];
+  sharpness?: number | null;
+  avgLuma?: number | null;
 }
 
 export type PrintStatus =
@@ -141,6 +152,7 @@ export interface PrintJobRecord {
   uploadStatus: UploadStatus;
   templateId?: string | null;
   eventId?: string | null;
+  folder?: string;
   filter?: PhotoFilter;
   retryCount?: number;
   scanCount?: number;
@@ -200,6 +212,30 @@ export interface PrinterDeviceInfo {
   name: string;
   deviceId: string;
   paperSizes: string[];
+}
+
+export type AuthRole = "operator" | "cowork" | "sharing";
+
+export interface AuthStatus {
+  authRequired: boolean;
+  authenticated: boolean;
+  role: AuthRole | null;
+  requireLoginOnLan: boolean;
+  isPublicAccess: boolean;
+  isLocalHost: boolean;
+  configured: {
+    operator: boolean;
+    cowork: boolean;
+    sharing: boolean;
+  };
+  activeSessions: number;
+}
+
+export interface AuthConfigUpdate {
+  requireLoginOnLan?: boolean;
+  operatorPin?: string | null; // string = set/change, null = clear, undefined = keep
+  coworkPin?: string | null;
+  sharingPin?: string | null;
 }
 
 export function buildGuestPhotoUrl(baseUrl: string, uuid: string): string {

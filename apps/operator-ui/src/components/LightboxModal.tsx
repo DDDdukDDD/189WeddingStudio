@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import type { RawPhotoRecord } from "@backdrop/shared";
+import type { QualityFlag, RawPhotoRecord } from "@backdrop/shared";
 import {
   IconCheck,
   IconChevronLeft,
@@ -10,9 +10,17 @@ import {
   IconX,
 } from "./Icons";
 
+const FLAG_LABELS: Record<QualityFlag, string> = {
+  blurry: "เบลอ?",
+  dark: "มืด?",
+  overexposed: "จ้า?",
+  duplicate: "ซ้ำ?",
+};
+
 interface LightboxModalProps {
   photo: RawPhotoRecord;
   engineUrl: string;
+  folders: string[];
   slotPosition: number | null;
   hasPrev: boolean;
   hasNext: boolean;
@@ -20,12 +28,14 @@ interface LightboxModalProps {
   onNext: () => void;
   onToggleSelect: () => void;
   onToggleHidden: () => void;
+  onChangeFolder: (folder: string) => void;
   onClose: () => void;
 }
 
 export const LightboxModal: React.FC<LightboxModalProps> = ({
   photo,
   engineUrl,
+  folders,
   slotPosition,
   hasPrev,
   hasNext,
@@ -33,6 +43,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   onNext,
   onToggleSelect,
   onToggleHidden,
+  onChangeFolder,
   onClose,
 }) => {
   const isSelected = slotPosition !== null;
@@ -58,16 +69,48 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       >
         <div className="min-w-0">
           <div className="text-sm font-medium truncate">{photo.filename}</div>
-          <div className="text-xs text-white/60">
-            {new Date(photo.capturedAt).toLocaleTimeString("th-TH", {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            })}
-            {!useThumbFallback && photo.rawUrl ? " • ภาพเต็มความละเอียด" : ""}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-white/60 mt-0.5">
+            <span>
+              {new Date(photo.capturedAt).toLocaleTimeString("th-TH", {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+              })}
+            </span>
+            {!useThumbFallback && photo.rawUrl && <span>• ภาพเต็มความละเอียด</span>}
+            {photo.sharpness !== null && photo.sharpness !== undefined && (
+              <span>
+                • คมชัด {photo.sharpness} • แสง {photo.avgLuma ?? "-"}
+              </span>
+            )}
+            {(photo.qualityFlags ?? []).map((fl) => (
+              <span
+                key={fl}
+                className="rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-200 px-2 py-0 text-[10px] font-medium"
+              >
+                {FLAG_LABELS[fl] || fl}
+              </span>
+            ))}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {folders.length > 0 && (
+            <select
+              value={photo.folder || ""}
+              onChange={(e) => onChangeFolder(e.target.value)}
+              className="rounded-full bg-white/10 border border-white/20 text-white text-xs px-3 py-1.5 focus:outline-none"
+              title="ย้ายโซน/โฟลเดอร์ย่อย"
+            >
+              <option value="" className="text-black">
+                ทั่วไป
+              </option>
+              {folders.map((f) => (
+                <option key={f} value={f} className="text-black">
+                  {f}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={onToggleHidden}

@@ -17,6 +17,7 @@ export default function App() {
   const [status, setStatus] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [lookupCode, setLookupCode] = useState("");
 
   // Auto-retry image loading while Cloud Sync finishes uploading right after print
   const [retryCount, setRetryCount] = useState(0);
@@ -141,8 +142,58 @@ export default function App() {
           </h1>
           <div style={{ width: 32, height: 1, background: "#D7C9B0", margin: "0 auto 14px" }} />
           <p style={{ color: "#6A645B", fontSize: 13.5, fontWeight: 300, lineHeight: 1.65, margin: 0 }}>
-            กรุณาสแกน QR Code จากแผ่นสติ๊กเกอร์หรือหน้าจอจุดแชร์ภาพหน้างานเพื่อดาวน์โหลดรูปของคุณ
+            กรุณาสแกน QR Code จากแผ่นสติ๊กเกอร์หรือกรอกรหัสภาพด้านล่างเพื่อดาวน์โหลดรูปของคุณ
           </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = lookupCode.trim().replace(/^#/, "").replace(/[^a-zA-Z0-9-]/g, "");
+              if (!clean) return;
+              window.location.href = `/p/${encodeURIComponent(clean)}`;
+            }}
+            style={{ marginTop: 22, display: "flex", flexDirection: "column", gap: 10 }}
+          >
+            <input
+              type="text"
+              value={lookupCode}
+              onChange={(e) => setLookupCode(e.target.value)}
+              placeholder="กรอกรหัสภาพ เช่น 7f3e925e-62c"
+              style={{
+                width: "100%",
+                padding: "12px 14px",
+                borderRadius: 12,
+                border: "1px solid #DFD7C8",
+                background: "#FAF8F4",
+                color: "#171512",
+                fontSize: 13.5,
+                textAlign: "center",
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                outline: "none",
+              }}
+            />
+            <button
+              type="submit"
+              className="primary-btn"
+              disabled={!lookupCode.trim()}
+              style={{
+                width: "100%",
+                padding: "12px 16px",
+                borderRadius: 12,
+                border: "none",
+                background: "#171512",
+                color: "#FAF8F4",
+                fontSize: 14,
+                fontWeight: 500,
+                fontFamily: "inherit",
+                letterSpacing: "0.02em",
+                cursor: lookupCode.trim() ? "pointer" : "not-allowed",
+                opacity: lookupCode.trim() ? 1 : 0.4,
+              }}
+            >
+              เปิดดูรูปภาพ
+            </button>
+          </form>
         </div>
       </div>
     );

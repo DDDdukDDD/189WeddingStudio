@@ -6,6 +6,7 @@ export default {
       fontFamily: {
         sans: ['"IBM Plex Sans Thai"', '"Inter"', "system-ui", "-apple-system", "sans-serif"],
         serif: ['"Cormorant Garamond"', "Georgia", '"Times New Roman"', "serif"],
+        display: ['"Cinzel"', '"Cormorant Garamond"', "Georgia", "serif"],
       },
       colors: {
         canvas: "var(--bg)",

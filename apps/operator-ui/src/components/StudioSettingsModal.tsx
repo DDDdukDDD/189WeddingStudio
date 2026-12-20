@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import type {
   AlbumAnalytics,
+  AuthConfigUpdate,
+  AuthStatus,
   EventProfile,
   FtpStatus,
   HealthStatus,
@@ -9,6 +11,7 @@ import type {
   StudioSettings,
   TemplateSummary,
 } from "@backdrop/shared";
+import { apiFetch } from "../lib/auth";
 import {
   IconAlert,
   IconCheck,
@@ -32,6 +35,10 @@ interface StudioSettingsModalProps {
   events: EventProfile[];
   activeEvent: EventProfile | null;
   health: HealthStatus | null;
+  authStatus: AuthStatus | null;
+  onSaveAuthConfig: (patch: AuthConfigUpdate) => Promise<void>;
+  onRevokeOtherSessions: () => Promise<void>;
+  onLogout: () => Promise<void>;
   onSaveSettings: (patch: Partial<StudioSettings>) => Promise<void>;
   onOpenFrameBuilder: () => void;
   onDeleteTemplate: (id: string) => Promise<void>;
@@ -40,6 +47,8 @@ interface StudioSettingsModalProps {
   onCreateEvent: (input: { name: string; dateText: string; studioCredit: string }) => Promise<void>;
   onUpdateEvent: (id: string, patch: Partial<EventProfile>) => Promise<void>;
   onActivateEvent: (id: string) => Promise<void>;
+  onUploadEventMedia: (id: string, kind: "cover" | "logo", file: File) => Promise<void>;
+  onDeleteEventMedia: (id: string, kind: "cover" | "logo") => Promise<void>;
   onResetPaper: () => Promise<void>;
   onRetrySync: () => Promise<void>;
   onBackupSession: () => Promise<string>;
@@ -58,6 +67,10 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   events,
   activeEvent,
   health,
+  authStatus,
+  onSaveAuthConfig,
+  onRevokeOtherSessions,
+  onLogout,
   onSaveSettings,
   onOpenFrameBuilder,
   onDeleteTemplate,
@@ -66,6 +79,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   onCreateEvent,
   onUpdateEvent,
   onActivateEvent,
+  onUploadEventMedia,
+  onDeleteEventMedia,
   onResetPaper,
   onRetrySync,
   onBackupSession,
@@ -77,6 +92,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   const [draft, setDraft] = useState<StudioSettings>(settings);
   const [eventDraft, setEventDraft] = useState<EventProfile | null>(activeEvent);
   const [newEventName, setNewEventName] = useState("");
+  const [newZoneName, setNewZoneName] = useState("");
+  const [uploadingMedia, setUploadingMedia] = useState<"cover" | "logo" | null>(null);
   const [newEventDate, setNewEventDate] = useState(
     new Date().toLocaleDateString("en-GB").replace(/\//g, " . ")
   );
@@ -97,6 +114,12 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
 
+  const [operatorPinInput, setOperatorPinInput] = useState("");
+  const [coworkPinInput, setCoworkPinInput] = useState("");
+  const [sharingPinInput, setSharingPinInput] = useState("");
+  const [savingAuth, setSavingAuth] = useState(false);
+  const [authMsg, setAuthMsg] = useState("");
+
   useEffect(() => {
     setDraft(settings);
   }, [settings]);
@@ -109,8 +132,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
     if (tab === "printer") {
       setLoadingPrinters(true);
       Promise.all([
-        fetch(`${engineUrl}/api/printers`).then((r) => r.json()),
-        fetch(`${engineUrl}/api/ftp/status`).then((r) => r.json()),
+        apiFetch(`${engineUrl}/api/printers`).then((r) => r.json()),
+        apiFetch(`${engineUrl}/api/ftp/status`).then((r) => r.json()),
       ])
         .then(([pr, ftp]) => {
           setPrinters(pr.printers || []);
@@ -119,7 +142,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         .catch(() => {})
         .finally(() => setLoadingPrinters(false));
     } else if (tab === "event") {
-      fetch(`${engineUrl}/api/analytics`)
+      apiFetch(`${engineUrl}/api/analytics`)
         .then((r) => r.json())
         .then(setAnalytics)
         .catch(() => {});
@@ -133,7 +156,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
       if (draft.printerOverride !== settings.printerOverride) {
         await onSaveSettings({ printerOverride: draft.printerOverride });
       }
-      const res = await fetch(`${engineUrl}/api/printers/test`, { method: "POST" });
+      const res = await apiFetch(`${engineUrl}/api/printers/test`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "พิมพ์ทดสอบไม่สำเร็จ");
       setTestPrintResult({
@@ -205,7 +228,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         className="w-full max-w-3xl rounded-t-3xl sm:rounded-3xl bg-surface border border-line shadow-modal overflow-hidden animate-modal-in flex flex-col max-h-[92vh]"
       >
         {/* Header */}
-        <div className="px-5 sm:px-6 py-4 border-b border-line flex items-center justify-between">
+        <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-line flex items-center justify-between">
           <div>
             <h2 className="font-sans text-lg sm:text-xl font-semibold text-ink leading-none">
               ตั้งค่าสตูดิโอ
@@ -225,7 +248,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         </div>
 
         {/* Scrollable Tabs */}
-        <div className="px-5 sm:px-6 pt-3 pb-2 border-b border-line flex gap-2 overflow-x-auto no-scrollbar">
+        <div className="shrink-0 px-5 sm:px-6 py-3 border-b border-line flex items-center gap-2 overflow-x-auto no-scrollbar">
           {(
             [
               ["frame", "กรอบ & ข้อความ"],
@@ -238,9 +261,9 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-xs font-medium leading-normal transition ${
                 tab === key
-                  ? "bg-btn-primary text-btn-primary-text"
+                  ? "bg-btn-primary text-btn-primary-text shadow-sm"
                   : "text-ink-muted hover:text-ink bg-surface-subtle"
               }`}
             >
@@ -250,7 +273,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-5">
+        <div className="p-5 sm:p-6 overflow-y-auto flex-1 min-h-0 space-y-5">
           {/* TAB 1: FRAME & BRANDING */}
           {tab === "frame" && (
             <>
@@ -674,6 +697,202 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     </span>
                   </button>
 
+                  {/* Cover Banner & Studio Logo PNG */}
+                  <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="rounded-xl border border-line bg-surface-subtle/50 p-3 space-y-2">
+                      <div className="text-[11px] font-semibold text-ink">
+                        รูปปกอัลบั้ม (Cover Banner หน้า /album)
+                      </div>
+                      {activeEvent?.coverUrl ? (
+                        <div className="relative overflow-hidden rounded-lg border border-line aspect-[2/1] bg-black/5">
+                          <img
+                            src={`${engineUrl}${activeEvent.coverUrl}`}
+                            alt="Event Cover"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div className="rounded-lg border border-dashed border-line-strong py-5 text-center text-[10.5px] text-ink-subtle">
+                          ยังไม่ได้เลือกรูปปก (แนวนอน 2:1)
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <label className="flex-1 text-center cursor-pointer rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-[11px] font-medium text-ink transition">
+                          {uploadingMedia === "cover" ? "กำลังอัปโหลด..." : "อัปโหลดรูปปก"}
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file || !activeEvent) return;
+                              setUploadingMedia("cover");
+                              try {
+                                await onUploadEventMedia(activeEvent.id, "cover", file);
+                              } finally {
+                                setUploadingMedia(null);
+                              }
+                            }}
+                          />
+                        </label>
+                        {activeEvent?.coverUrl && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteEventMedia(activeEvent.id, "cover")}
+                            className="rounded-lg border border-rose-500/30 text-rose-600 px-2.5 text-[11px]"
+                          >
+                            ลบ
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-line bg-surface-subtle/50 p-3 space-y-2">
+                      <div className="text-[11px] font-semibold text-ink">
+                        โลโก้สตูดิโอ (.png ลายน้ำ &amp; หน้าอัลบั้ม)
+                      </div>
+                      {activeEvent?.logoUrl ? (
+                        <div className="rounded-lg border border-line py-4 px-3 bg-[#1A1815] flex items-center justify-center">
+                          <img
+                            src={`${engineUrl}${activeEvent.logoUrl}`}
+                            alt="Studio Logo"
+                            className="max-h-10 max-w-full object-contain"
+                          />
+                        </div>
+                      ) : (
+                        <div className="rounded-lg border border-dashed border-line-strong py-5 text-center text-[10.5px] text-ink-subtle">
+                          ยังไม่ได้อัปโหลดโลโก้ (พื้นโปร่งใส)
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <label className="flex-1 text-center cursor-pointer rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-[11px] font-medium text-ink transition">
+                          {uploadingMedia === "logo" ? "กำลังอัปโหลด..." : "อัปโหลดโลโก้"}
+                          <input
+                            type="file"
+                            accept="image/png,image/webp,image/jpeg"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file || !activeEvent) return;
+                              setUploadingMedia("logo");
+                              try {
+                                await onUploadEventMedia(activeEvent.id, "logo", file);
+                              } finally {
+                                setUploadingMedia(null);
+                              }
+                            }}
+                          />
+                        </label>
+                        {activeEvent?.logoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteEventMedia(activeEvent.id, "logo")}
+                            className="rounded-lg border border-rose-500/30 text-rose-600 px-2.5 text-[11px]"
+                          >
+                            ลบ
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Event Sub-folders / Zones */}
+                  <div className="sm:col-span-2 rounded-xl border border-line bg-surface-subtle/50 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-ink">
+                        โฟลเดอร์ย่อย / โซนในงาน (เช่น พิธีเช้า, ฉลองเย็น, Backdrop)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(eventDraft.folders || []).length === 0 && (
+                        <span className="text-[11px] text-ink-subtle">ยังไม่มีโซนย่อย</span>
+                      )}
+                      {(eventDraft.folders || []).map((z) => {
+                        const isActive = eventDraft.activeFolder === z;
+                        return (
+                          <span
+                            key={z}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${
+                              isActive
+                                ? "border-accent bg-accent-soft text-accent font-medium"
+                                : "border-line bg-surface text-ink-muted"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEventDraft({
+                                  ...eventDraft,
+                                  activeFolder: isActive ? "" : z,
+                                })
+                              }
+                              title="ตั้งเป็นโซนรับภาพใหม่เริ่มต้น"
+                            >
+                              {z}
+                              {isActive ? " • รับภาพอยู่" : ""}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEventDraft({
+                                  ...eventDraft,
+                                  folders: (eventDraft.folders || []).filter((x) => x !== z),
+                                  activeFolder:
+                                    eventDraft.activeFolder === z ? "" : eventDraft.activeFolder,
+                                })
+                              }
+                              className="text-ink-subtle hover:text-rose-600"
+                              aria-label={`ลบโซน ${z}`}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newZoneName}
+                        onChange={(e) => setNewZoneName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && newZoneName.trim()) {
+                            e.preventDefault();
+                            const name = newZoneName.trim().slice(0, 40);
+                            if (!(eventDraft.folders || []).includes(name)) {
+                              setEventDraft({
+                                ...eventDraft,
+                                folders: [...(eventDraft.folders || []), name],
+                              });
+                            }
+                            setNewZoneName("");
+                          }
+                        }}
+                        placeholder="เพิ่มโซน เช่น พิธีเช้า"
+                        className="flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const name = newZoneName.trim().slice(0, 40);
+                          if (!name) return;
+                          if (!(eventDraft.folders || []).includes(name)) {
+                            setEventDraft({
+                              ...eventDraft,
+                              folders: [...(eventDraft.folders || []), name],
+                            });
+                          }
+                          setNewZoneName("");
+                        }}
+                        className="rounded-lg border border-accent/40 bg-accent-soft text-accent px-3 py-1.5 text-xs font-medium"
+                      >
+                        + เพิ่มโซน
+                      </button>
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() =>
@@ -1088,6 +1307,188 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 )}
               </div>
 
+              {/* Security & Role-Based Login */}
+              <div className="rounded-2xl border border-accent/30 bg-accent-soft/35 p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+                    <IconLock className="w-4 h-4 text-accent" />
+                    ระบบ Login แยกสิทธิ์ (สำหรับออนไลน์ / Tunnel / LAN)
+                  </div>
+                  {authStatus && (
+                    <span className="text-[10.5px] rounded-full border border-line bg-surface px-2.5 py-0.5 text-ink-muted">
+                      เซสชันเปิดอยู่ {authStatus.activeSessions} เครื่อง
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-ink-muted leading-relaxed">
+                  เมื่อเปิดผ่านลิงก์สาธารณะ (Cloudflare Tunnel) ระบบจะ<b>บังคับ Login เสมออัตโนมัติ</b> ส่วนในวง Wi-Fi เดียวกันเลือกเปิด/ปิดได้ด้านล่าง
+                </p>
+
+                <button
+                  type="button"
+                  disabled={!authStatus?.configured.operator && !operatorPinInput.trim()}
+                  onClick={async () => {
+                    if (!authStatus) return;
+                    setSavingAuth(true);
+                    setAuthMsg("");
+                    try {
+                      await onSaveAuthConfig({
+                        requireLoginOnLan: !authStatus.requireLoginOnLan,
+                      });
+                      setAuthMsg(
+                        !authStatus.requireLoginOnLan
+                          ? "เปิดบังคับ Login ในวง Wi-Fi แล้ว"
+                          : "ปิดบังคับ Login ในวง Wi-Fi แล้ว (Public/Tunnel ยังบังคับเสมอ)"
+                      );
+                    } finally {
+                      setSavingAuth(false);
+                    }
+                  }}
+                  className="w-full flex items-center justify-between rounded-xl border border-line bg-surface px-3.5 py-2.5 text-left disabled:opacity-50"
+                >
+                  <div>
+                    <div className="text-xs font-medium text-ink">
+                      บังคับ Login ในวง Wi-Fi เดียวกัน (LAN)
+                    </div>
+                    <div className="text-[10.5px] text-ink-subtle">
+                      {authStatus?.configured.operator
+                        ? "เปิดไว้เมื่ออยากให้มือถือ/iPad ทุกเครื่องใส่รหัสก่อนใช้งาน"
+                        : "ตั้งรหัส Operator ด้านล่างก่อนเพื่อเปิดสวิตช์นี้"}
+                    </div>
+                  </div>
+                  <span
+                    className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+                      authStatus?.requireLoginOnLan ? "bg-accent" : "bg-line-strong"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-white shadow transform transition-transform mt-0.5 ${
+                        authStatus?.requireLoginOnLan ? "translate-x-[18px]" : "translate-x-0.5"
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      ["operator", "Operator (เจ้าของ)", operatorPinInput, setOperatorPinInput],
+                      ["cowork", "Cowork (ผู้ช่วย)", coworkPinInput, setCoworkPinInput],
+                      ["sharing", "Sharing (จุดแชร์)", sharingPinInput, setSharingPinInput],
+                    ] as const
+                  ).map(([rKey, label, val, setVal]) => {
+                    const isSet = Boolean(authStatus?.configured[rKey]);
+                    return (
+                      <div key={rKey} className="rounded-xl border border-line bg-surface p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-medium text-ink truncate">{label}</span>
+                          <span
+                            className={`text-[9.5px] px-1.5 py-0.5 rounded-full ${
+                              isSet
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                : "bg-surface-subtle text-ink-subtle"
+                            }`}
+                          >
+                            {isSet ? "ตั้งแล้ว" : "ยังไม่ตั้ง"}
+                          </span>
+                        </div>
+                        <input
+                          type="password"
+                          value={val}
+                          onChange={(e) => setVal(e.target.value)}
+                          placeholder={isSet ? "เว้นว่าง = ใช้รหัสเดิม" : "อย่างน้อย 4 ตัว"}
+                          className="w-full rounded-lg border border-line bg-surface-subtle/50 px-2.5 py-1.5 text-xs text-ink focus:outline-none focus:border-accent"
+                        />
+                        {isSet && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setSavingAuth(true);
+                              setAuthMsg("");
+                              try {
+                                const patch: AuthConfigUpdate =
+                                  rKey === "operator"
+                                    ? { operatorPin: null }
+                                    : rKey === "cowork"
+                                    ? { coworkPin: null }
+                                    : { sharingPin: null };
+                                await onSaveAuthConfig(patch);
+                                setAuthMsg(`ล้างรหัส ${label} แล้ว`);
+                              } finally {
+                                setSavingAuth(false);
+                              }
+                            }}
+                            className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline"
+                          >
+                            ล้างรหัสนี้
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      savingAuth ||
+                      (!operatorPinInput.trim() && !coworkPinInput.trim() && !sharingPinInput.trim())
+                    }
+                    onClick={async () => {
+                      setSavingAuth(true);
+                      setAuthMsg("");
+                      try {
+                        const patch: AuthConfigUpdate = {};
+                        if (operatorPinInput.trim()) patch.operatorPin = operatorPinInput.trim();
+                        if (coworkPinInput.trim()) patch.coworkPin = coworkPinInput.trim();
+                        if (sharingPinInput.trim()) patch.sharingPin = sharingPinInput.trim();
+                        await onSaveAuthConfig(patch);
+                        setOperatorPinInput("");
+                        setCoworkPinInput("");
+                        setSharingPinInput("");
+                        setAuthMsg("บันทึกรหัสเข้าใช้งานเรียบร้อย (เข้ารหัสด้วย scrypt แล้ว)");
+                      } catch (err: any) {
+                        setAuthMsg(err?.message || "บันทึกรหัสไม่สำเร็จ");
+                      } finally {
+                        setSavingAuth(false);
+                      }
+                    }}
+                    className="rounded-xl bg-btn-primary hover:bg-btn-primary-hover disabled:opacity-40 text-btn-primary-text px-4 py-2 text-xs font-medium transition"
+                  >
+                    {savingAuth ? "กำลังบันทึก..." : "บันทึกรหัสเข้าใช้งาน"}
+                  </button>
+
+                  {authStatus && authStatus.activeSessions > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onRevokeOtherSessions();
+                        setAuthMsg("ออกจากระบบอุปกรณ์อื่นทั้งหมดแล้ว");
+                      }}
+                      className="rounded-xl border border-line bg-surface hover:bg-surface-subtle px-3 py-2 text-xs font-medium text-ink transition"
+                    >
+                      เตะอุปกรณ์อื่นออก
+                    </button>
+                  )}
+
+                  {authStatus?.authRequired && (
+                    <button
+                      type="button"
+                      onClick={() => void onLogout()}
+                      className="ml-auto rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 transition"
+                    >
+                      ออกจากระบบ
+                    </button>
+                  )}
+                </div>
+
+                {authMsg && (
+                  <p className="text-[11px] text-accent font-medium">{authMsg}</p>
+                )}
+              </div>
+
               <div className="rounded-2xl border border-line bg-surface-subtle/60 p-4 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                   <IconLock className="w-4 h-4 text-accent" />
@@ -1110,7 +1511,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 sm:px-6 py-4 border-t border-line bg-surface-subtle/40 flex items-center justify-end gap-2.5">
+        <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-line bg-surface-subtle/40 flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}

@@ -79,6 +79,7 @@ export function ensureRuntimeDirs(): void {
   fs.mkdirSync(config.templatesDir, { recursive: true });
   fs.mkdirSync(path.join(config.dataDir, "thumbs"), { recursive: true });
   fs.mkdirSync(path.join(config.dataDir, "strips"), { recursive: true });
+  fs.mkdirSync(path.join(config.dataDir, "events"), { recursive: true });
 }
 
 export function listTemplates(): TemplateSummary[] {

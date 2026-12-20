@@ -3,6 +3,9 @@ import { io } from "socket.io-client";
 import { QRCodeSVG } from "qrcode.react";
 import {
   DEFAULT_PHOTO_LAB,
+  type AuthConfigUpdate,
+  type AuthRole,
+  type AuthStatus,
   type EventProfile,
   type HealthStatus,
   type LutInfo,
@@ -57,7 +60,9 @@ import { HealthPopover } from "./components/HealthPopover";
 import { StudioSettingsModal } from "./components/StudioSettingsModal";
 import { FrameBuilderModal } from "./components/FrameBuilderModal";
 import { PrintPreviewModal } from "./components/PrintPreviewModal";
+import { LoginScreen } from "./components/LoginScreen";
 import { ToastContainer, type ToastMessage } from "./components/ToastContainer";
+import { apiFetch, clearAuthToken, getAuthToken, setAuthToken } from "./lib/auth";
 
 const ENGINE_URL =
   import.meta.env.VITE_ENGINE_URL ||
@@ -65,7 +70,7 @@ const ENGINE_URL =
 
 type AppMode = "operator" | "cowork" | "gallery";
 type JobFilter = "all" | "awaiting" | "pending" | "done" | "failed";
-type PhotoPrintFilter = "all" | "unprinted" | "printed";
+type PhotoPrintFilter = "all" | "unprinted" | "printed" | "flagged";
 type MobileView = "photos" | "compose" | "queue";
 
 const DEFAULT_ADJ: SlotAdjustment = { offsetX: 0, offsetY: 0, zoom: 1, fit: "cover" };
@@ -168,6 +173,9 @@ export default function App() {
   const [events, setEvents] = useState<EventProfile[]>([]);
   const [settings, setSettings] = useState<StudioSettings>(DEFAULT_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authTick, setAuthTick] = useState(0);
 
   const [photos, setPhotos] = useState<RawPhotoRecord[]>([]);
   const [showHidden, setShowHidden] = useState(false);
@@ -195,6 +203,10 @@ export default function App() {
   // Photo grid UX state
   const [photoSearch, setPhotoSearch] = useState("");
   const [photoPrintFilter, setPhotoPrintFilter] = useState<PhotoPrintFilter>("all");
+  const [photoFolderFilter, setPhotoFolderFilter] = useState<string>("");
+  const [auditingPhotos, setAuditingPhotos] = useState(false);
+  const [addingZone, setAddingZone] = useState(false);
+  const [quickZoneName, setQuickZoneName] = useState("");
   const [photoSort, setPhotoSort] = useState<"newest" | "oldest">("newest");
   const [density, setDensity] = useState<"comfortable" | "compact">("comfortable");
   const [newPhotoIds, setNewPhotoIds] = useState<Set<string>>(new Set());
@@ -298,34 +310,87 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const fetchAll = useCallback(async () => {
-    const [h, tplList, activeTpl, lutList, st, evtData, p, j] = await Promise.all([
-      fetch(`${ENGINE_URL}/api/health`).then((r) => r.json()),
-      fetch(`${ENGINE_URL}/api/templates`).then((r) => r.json()),
-      fetch(`${ENGINE_URL}/api/template`).then((r) => r.json()),
-      fetch(`${ENGINE_URL}/api/luts`).then((r) => r.json()),
-      fetch(`${ENGINE_URL}/api/settings`).then((r) => r.json()),
-      fetch(`${ENGINE_URL}/api/events`).then((r) => r.json()),
-      fetch(`${ENGINE_URL}/api/photos?includeHidden=true`).then((r) => r.json()),
-      fetch(`${ENGINE_URL}/api/jobs`).then((r) => r.json()),
+  const fetchAll = useCallback(async (roleOverride?: AuthRole | null) => {
+    const role = roleOverride ?? authStatus?.role ?? "operator";
+    const [h, tplList, activeTpl, st, evtData, j] = await Promise.all([
+      apiFetch(`${ENGINE_URL}/api/health`).then((r) => r.json()),
+      apiFetch(`${ENGINE_URL}/api/templates`).then((r) => r.json()),
+      apiFetch(`${ENGINE_URL}/api/template`).then((r) => r.json()),
+      apiFetch(`${ENGINE_URL}/api/settings`).then((r) => r.json()),
+      apiFetch(`${ENGINE_URL}/api/events`).then((r) => r.json()),
+      apiFetch(`${ENGINE_URL}/api/jobs`).then((r) => r.json()),
     ]);
-    setHealth(h);
-    setTemplates(tplList);
-    setTemplate(activeTpl);
-    setLuts(lutList);
-    setSettings(st);
-    setPhotoLab(st.photoLab || { ...DEFAULT_PHOTO_LAB });
-    setEvents(evtData.events || []);
-    setPhotos(p);
-    setJobs(j);
+    setHealth(h && !h.authRequired ? h : null);
+    setTemplates(Array.isArray(tplList) ? tplList : []);
+    if (activeTpl && activeTpl.id) setTemplate(activeTpl);
+    if (st && st.activeTemplateId) {
+      setSettings(st);
+      setPhotoLab(st.photoLab || { ...DEFAULT_PHOTO_LAB });
+    }
+    setEvents(evtData?.events || []);
+    setJobs(Array.isArray(j) ? j : []);
+
+    if (role !== "sharing") {
+      const [lutList, p] = await Promise.all([
+        apiFetch(`${ENGINE_URL}/api/luts`).then((r) => r.json()),
+        apiFetch(`${ENGINE_URL}/api/photos?includeHidden=true`).then((r) => r.json()),
+      ]);
+      setLuts(Array.isArray(lutList) ? lutList : []);
+      setPhotos(Array.isArray(p) ? p : []);
+    } else {
+      setLuts([]);
+      setPhotos([]);
+    }
+  }, [authStatus?.role]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      clearAuthToken();
+      setAuthStatus((prev) =>
+        prev ? { ...prev, authenticated: false, authRequired: true, role: null } : null
+      );
+    };
+    window.addEventListener("studio:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("studio:unauthorized", onUnauthorized);
   }, []);
 
   useEffect(() => {
-    fetchAll().catch(() => {
-      pushToast("ไม่สามารถเชื่อมต่อ Local Engine ได้", "error");
+    let active = true;
+    const boot = async () => {
+      try {
+        const res = await apiFetch(`${ENGINE_URL}/api/auth/status`);
+        const st = (await res.json()) as AuthStatus;
+        if (!active) return;
+        setAuthStatus(st);
+        setAuthChecked(true);
+        if (st.authenticated && st.role === "cowork") {
+          setMode("cowork");
+          setKioskLocked(false);
+        } else if (st.authenticated && st.role === "sharing") {
+          setMode("gallery");
+          setKioskLocked(true);
+        }
+      } catch {
+        if (!active) return;
+        setAuthChecked(true);
+        pushToast("ไม่สามารถเชื่อมต่อ Local Engine ได้", "error");
+      }
+    };
+    void boot();
+    return () => {
+      active = false;
+    };
+  }, [authTick, pushToast]);
+
+  useEffect(() => {
+    if (!authChecked || !authStatus?.authenticated) return;
+
+    fetchAll(authStatus.role).catch(() => {
+      pushToast("ไม่สามารถโหลดข้อมูลจาก Local Engine ได้", "error");
     });
 
     const socket = io(ENGINE_URL, {
+      auth: { token: getAuthToken() },
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1500,
     });
@@ -334,6 +399,7 @@ export default function App() {
     socket.on("disconnect", () => setConnected(false));
 
     socket.on("photo:new", (photo: RawPhotoRecord) => {
+      if (authStatus.role === "sharing") return;
       setPhotos((prev) => [photo, ...prev.filter((x) => x.id !== photo.id)]);
       setNewPhotoIds((prev) => new Set(prev).add(photo.id));
       pushToast("มีภาพใหม่เข้ามาจากกล้อง", "accent");
@@ -347,12 +413,13 @@ export default function App() {
     });
 
     socket.on("photo:updated", (photo: RawPhotoRecord) => {
+      if (authStatus.role === "sharing") return;
       setPhotos((prev) => prev.map((x) => (x.id === photo.id ? photo : x)));
     });
 
     socket.on("job:created", (job: PrintJobRecord) => {
       setJobs((prev) => [job, ...prev.filter((x) => x.id !== job.id)]);
-      if (job.printStatus === "awaiting_approval") {
+      if (job.printStatus === "awaiting_approval" && authStatus.role === "operator") {
         pushToast(`มีงานใหม่จาก Cowork รออนุมัติ #${job.uuid}`, "accent");
       }
     });
@@ -360,7 +427,7 @@ export default function App() {
     socket.on("job:updated", (job: PrintJobRecord) => {
       if (!job) return;
       setJobs((prev) => prev.map((x) => (x.id === job.id ? job : x)));
-      if (job.printStatus === "failed") {
+      if (job.printStatus === "failed" && authStatus.role === "operator") {
         pushToast(
           `พิมพ์ไม่สำเร็จ #${job.uuid}${job.errorMessage ? ": " + job.errorMessage : ""}`,
           "error"
@@ -374,14 +441,14 @@ export default function App() {
     });
 
     socket.on("session:reset", () => {
-      void fetchAll();
+      void fetchAll(authStatus.role);
       setSlots((prev) => prev.map(() => null));
       setActiveJobId(null);
       pushToast("เริ่มงานใหม่แล้ว — พร้อมรับภาพชุดใหม่", "success");
     });
 
     socket.on("event:changed", () => {
-      void fetchAll();
+      void fetchAll(authStatus.role);
     });
 
     socket.on("templates:updated", (list: TemplateSummary[]) => {
@@ -391,16 +458,16 @@ export default function App() {
     socket.on("settings:updated", (nextSettings: StudioSettings) => {
       setSettings(nextSettings);
       if (nextSettings.photoLab) setPhotoLab(nextSettings.photoLab);
-      fetch(`${ENGINE_URL}/api/template`)
+      apiFetch(`${ENGINE_URL}/api/template`)
         .then((r) => r.json())
-        .then(setTemplate)
+        .then((tpl) => tpl?.id && setTemplate(tpl))
         .catch(() => {});
     });
 
     const healthTimer = window.setInterval(() => {
-      fetch(`${ENGINE_URL}/api/health`)
+      apiFetch(`${ENGINE_URL}/api/health`)
         .then((r) => r.json())
-        .then(setHealth)
+        .then((h) => h && !h.authRequired && setHealth(h))
         .catch(() => {});
     }, 4000);
 
@@ -408,7 +475,47 @@ export default function App() {
       socket.disconnect();
       window.clearInterval(healthTimer);
     };
-  }, [fetchAll, pushToast]);
+  }, [authChecked, authStatus?.authenticated, authStatus?.role, fetchAll, pushToast]);
+
+  const handleSaveAuthConfig = useCallback(
+    async (patch: AuthConfigUpdate) => {
+      const res = await apiFetch(`${ENGINE_URL}/api/auth/config`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "บันทึกรหัสผ่านไม่สำเร็จ");
+      if (data.issuedToken) {
+        setAuthToken(data.issuedToken);
+      }
+      if (data.authStatus) {
+        setAuthStatus(data.authStatus as AuthStatus);
+      }
+      pushToast("อัปเดตการตั้งค่าความปลอดภัยแล้ว", "success");
+    },
+    [pushToast]
+  );
+
+  const handleRevokeOtherSessions = useCallback(async () => {
+    const res = await apiFetch(`${ENGINE_URL}/api/auth/revoke-all`, { method: "POST" });
+    const data = await res.json();
+    if (res.ok && data.authStatus) {
+      setAuthStatus(data.authStatus as AuthStatus);
+      pushToast("ออกจากระบบอุปกรณ์อื่นทั้งหมดแล้ว", "success");
+    }
+  }, [pushToast]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await apiFetch(`${ENGINE_URL}/api/auth/logout`, { method: "POST" });
+    } catch {
+      // ignore network error on logout
+    }
+    clearAuthToken();
+    setSettingsOpen(false);
+    setAuthTick((t) => t + 1);
+  }, []);
 
   // Derived data
   const photosById = useMemo(() => {
@@ -418,18 +525,27 @@ export default function App() {
   }, [photos]);
 
   const hiddenCount = useMemo(() => photos.filter((p) => p.hidden).length, [photos]);
+  const flaggedCount = useMemo(
+    () => photos.filter((p) => !p.hidden && (p.qualityFlags?.length ?? 0) > 0).length,
+    [photos]
+  );
 
   const visiblePhotos = useMemo(() => {
     let base = showHidden ? photos : photos.filter((p) => !p.hidden);
+    if (photoFolderFilter) {
+      base = base.filter((p) => (p.folder || "") === photoFolderFilter);
+    }
     if (photoPrintFilter === "unprinted") {
       base = base.filter((p) => (p.usedCount ?? 0) === 0);
     } else if (photoPrintFilter === "printed") {
       base = base.filter((p) => (p.usedCount ?? 0) > 0);
+    } else if (photoPrintFilter === "flagged") {
+      base = base.filter((p) => (p.qualityFlags?.length ?? 0) > 0);
     }
     const q = photoSearch.trim().toLowerCase();
     const list = q ? base.filter((p) => p.filename.toLowerCase().includes(q)) : base;
     return photoSort === "newest" ? list : [...list].reverse();
-  }, [photos, showHidden, photoPrintFilter, photoSearch, photoSort]);
+  }, [photos, showHidden, photoFolderFilter, photoPrintFilter, photoSearch, photoSort]);
 
   const awaitingCount = useMemo(
     () => jobs.filter((j) => j.printStatus === "awaiting_approval").length,
@@ -519,7 +635,7 @@ export default function App() {
   const handleToggleHidden = useCallback(
     async (photo: RawPhotoRecord) => {
       try {
-        const res = await fetch(`${ENGINE_URL}/api/photos/${photo.id}/hidden`, {
+        const res = await apiFetch(`${ENGINE_URL}/api/photos/${photo.id}/hidden`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ hidden: !photo.hidden }),
@@ -631,7 +747,7 @@ export default function App() {
 
   const handleSaveSettings = useCallback(
     async (patch: Partial<StudioSettings>) => {
-      const res = await fetch(`${ENGINE_URL}/api/settings`, {
+      const res = await apiFetch(`${ENGINE_URL}/api/settings`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
@@ -640,8 +756,8 @@ export default function App() {
       const updated = (await res.json()) as StudioSettings;
       setSettings(updated);
       const [tpl, h] = await Promise.all([
-        fetch(`${ENGINE_URL}/api/template`).then((r) => r.json()),
-        fetch(`${ENGINE_URL}/api/health`).then((r) => r.json()),
+        apiFetch(`${ENGINE_URL}/api/template`).then((r) => r.json()),
+        apiFetch(`${ENGINE_URL}/api/health`).then((r) => r.json()),
       ]);
       setTemplate(tpl);
       setHealth(h);
@@ -652,7 +768,7 @@ export default function App() {
 
   const handleCreateEvent = useCallback(
     async (input: { name: string; dateText: string; studioCredit: string }) => {
-      const res = await fetch(`${ENGINE_URL}/api/events`, {
+      const res = await apiFetch(`${ENGINE_URL}/api/events`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...input, activate: true }),
@@ -666,7 +782,7 @@ export default function App() {
 
   const handleUpdateEvent = useCallback(
     async (id: string, patch: Partial<EventProfile>) => {
-      const res = await fetch(`${ENGINE_URL}/api/events/${id}`, {
+      const res = await apiFetch(`${ENGINE_URL}/api/events/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
@@ -680,7 +796,7 @@ export default function App() {
 
   const handleActivateEvent = useCallback(
     async (id: string) => {
-      const res = await fetch(`${ENGINE_URL}/api/events/${id}/activate`, {
+      const res = await apiFetch(`${ENGINE_URL}/api/events/${id}/activate`, {
         method: "POST",
       });
       if (!res.ok) return;
@@ -691,16 +807,91 @@ export default function App() {
     [fetchAll, requiredSlots, pushToast]
   );
 
+  const handleUploadEventMedia = useCallback(
+    async (id: string, kind: "cover" | "logo", file: File) => {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const res = await apiFetch(`${ENGINE_URL}/api/events/${id}/${kind}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        pushToast(data?.error || "อัปโหลดไม่สำเร็จ", "error");
+        return;
+      }
+      setEvents((prev) => prev.map((e) => (e.id === id ? data : e)));
+      pushToast(kind === "cover" ? "อัปโหลดรูปปกอัลบั้มแล้ว" : "อัปโหลดโลโก้สตูดิโอแล้ว", "success");
+    },
+    [pushToast]
+  );
+
+  const handleDeleteEventMedia = useCallback(
+    async (id: string, kind: "cover" | "logo") => {
+      const res = await apiFetch(`${ENGINE_URL}/api/events/${id}/${kind}`, { method: "DELETE" });
+      const data = await res.json();
+      if (res.ok) {
+        setEvents((prev) => prev.map((e) => (e.id === id ? data : e)));
+        pushToast("ลบรูปเรียบร้อยแล้ว", "success");
+      }
+    },
+    [pushToast]
+  );
+
+  const handleChangePhotoFolder = useCallback(
+    async (photoId: string, folder: string) => {
+      const res = await apiFetch(`${ENGINE_URL}/api/photos/${photoId}/folder`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder }),
+      });
+      if (res.ok) {
+        const updated = (await res.json()) as RawPhotoRecord;
+        setPhotos((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+        pushToast(folder ? `ย้ายไปโซน "${folder}" แล้ว` : "ย้ายกลับทั่วไปแล้ว", "success");
+      }
+    },
+    [pushToast]
+  );
+
+  const handleAuditPhotos = useCallback(async () => {
+    if (auditingPhotos) return;
+    setAuditingPhotos(true);
+    try {
+      const res = await apiFetch(`${ENGINE_URL}/api/photos/audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "สแกนไม่สำเร็จ");
+      if (Array.isArray(data.photos)) setPhotos(data.photos);
+      pushToast(
+        `Pic Guard ตรวจแล้ว ${data.scanned} ใบ • พบควรตรวจ ${data.flagged} ใบ`,
+        data.flagged > 0 ? "accent" : "success"
+      );
+    } catch (err: any) {
+      pushToast(err?.message || "Pic Guard สแกนไม่สำเร็จ", "error");
+    } finally {
+      setAuditingPhotos(false);
+    }
+  }, [auditingPhotos, pushToast]);
+
   const handleResetPaper = useCallback(async () => {
-    const res = await fetch(`${ENGINE_URL}/api/settings/reset-paper`, { method: "POST" });
+    const res = await apiFetch(`${ENGINE_URL}/api/settings/reset-paper`, { method: "POST" });
     if (!res.ok) return;
-    const h = await fetch(`${ENGINE_URL}/api/health`).then((r) => r.json());
+    const h = await apiFetch(`${ENGINE_URL}/api/health`).then((r) => r.json());
     setHealth(h);
     pushToast("รีเซ็ตตัวนับม้วนกระดาษใหม่แล้ว", "success");
   }, [pushToast]);
 
   const handleRetrySync = useCallback(async () => {
-    const res = await fetch(`${ENGINE_URL}/api/sync/retry`, { method: "POST" });
+    const res = await apiFetch(`${ENGINE_URL}/api/sync/retry`, { method: "POST" });
     if (!res.ok) return;
     const data = await res.json();
     pushToast(
@@ -713,7 +904,7 @@ export default function App() {
 
   const handleBackupSession = useCallback(async (): Promise<string> => {
     try {
-      const res = await fetch(`${ENGINE_URL}/api/system/backup`, { method: "POST" });
+      const res = await apiFetch(`${ENGINE_URL}/api/system/backup`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "สำรองข้อมูลไม่สำเร็จ");
       pushToast(`สำรองข้อมูลแล้ว (${data.stripsCopied} รูป)`, "success");
@@ -726,7 +917,7 @@ export default function App() {
 
   const handleResetSession = useCallback(async () => {
     try {
-      const res = await fetch(`${ENGINE_URL}/api/system/reset-session`, {
+      const res = await apiFetch(`${ENGINE_URL}/api/system/reset-session`, {
         method: "POST",
       });
       const data = await res.json();
@@ -762,7 +953,7 @@ export default function App() {
             reader.onerror = () => reject(new Error("read failed"));
             reader.readAsDataURL(file);
           });
-          const res = await fetch(`${ENGINE_URL}/api/photos/upload`, {
+          const res = await apiFetch(`${ENGINE_URL}/api/photos/upload`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ filename: file.name, dataUrl }),
@@ -783,7 +974,7 @@ export default function App() {
 
   const handleDeleteTemplate = useCallback(
     async (id: string) => {
-      const res = await fetch(`${ENGINE_URL}/api/templates/${id}`, { method: "DELETE" });
+      const res = await apiFetch(`${ENGINE_URL}/api/templates/${id}`, { method: "DELETE" });
       if (!res.ok) {
         pushToast("ไม่สามารถลบเทมเพลตนี้ได้", "error");
         return;
@@ -798,14 +989,14 @@ export default function App() {
     async (file: File) => {
       try {
         const content = await file.text();
-        const res = await fetch(`${ENGINE_URL}/api/luts`, {
+        const res = await apiFetch(`${ENGINE_URL}/api/luts`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ filename: file.name, content }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error || "นำเข้า LUT ไม่สำเร็จ");
-        const nextLuts = await fetch(`${ENGINE_URL}/api/luts`).then((r) => r.json());
+        const nextLuts = await apiFetch(`${ENGINE_URL}/api/luts`).then((r) => r.json());
         setLuts(nextLuts);
         await handleSaveSettings({ activeLutId: data.id });
         pushToast(`นำเข้า LUT "${data.name}" แล้ว`, "success");
@@ -818,9 +1009,9 @@ export default function App() {
 
   const handleDeleteLut = useCallback(
     async (id: string) => {
-      const res = await fetch(`${ENGINE_URL}/api/luts/${id}`, { method: "DELETE" });
+      const res = await apiFetch(`${ENGINE_URL}/api/luts/${id}`, { method: "DELETE" });
       if (!res.ok) return;
-      const nextLuts = await fetch(`${ENGINE_URL}/api/luts`).then((r) => r.json());
+      const nextLuts = await apiFetch(`${ENGINE_URL}/api/luts`).then((r) => r.json());
       setLuts(nextLuts);
       if (settings.activeLutId === id) {
         setSettings((prev) => ({ ...prev, activeLutId: "" }));
@@ -832,7 +1023,7 @@ export default function App() {
 
   const handleArchiveJob = useCallback(
     async (jobId: string) => {
-      const res = await fetch(`${ENGINE_URL}/api/jobs/${jobId}`, { method: "DELETE" });
+      const res = await apiFetch(`${ENGINE_URL}/api/jobs/${jobId}`, { method: "DELETE" });
       if (!res.ok) {
         pushToast("ลบรายการไม่สำเร็จ", "error");
         return;
@@ -845,7 +1036,7 @@ export default function App() {
 
   const handleApproveJob = useCallback(
     async (jobId: string) => {
-      const res = await fetch(`${ENGINE_URL}/api/jobs/${jobId}/approve`, {
+      const res = await apiFetch(`${ENGINE_URL}/api/jobs/${jobId}/approve`, {
         method: "POST",
       });
       if (!res.ok) {
@@ -875,7 +1066,7 @@ export default function App() {
     const isCowork = mode === "cowork";
     setSubmitting(true);
     try {
-      const res = await fetch(`${ENGINE_URL}/api/jobs/compose`, {
+      const res = await apiFetch(`${ENGINE_URL}/api/jobs/compose`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -910,7 +1101,7 @@ export default function App() {
           : `สร้างไฟล์ & QR #${job.uuid} เรียบร้อย`,
         "success"
       );
-      fetch(`${ENGINE_URL}/api/health`)
+      apiFetch(`${ENGINE_URL}/api/health`)
         .then((r) => r.json())
         .then(setHealth)
         .catch(() => {});
@@ -936,7 +1127,7 @@ export default function App() {
   const handleReprint = useCallback(
     async (jobId: string) => {
       try {
-        const res = await fetch(`${ENGINE_URL}/api/jobs/${jobId}/reprint`, {
+        const res = await apiFetch(`${ENGINE_URL}/api/jobs/${jobId}/reprint`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ copies: 1 }),
@@ -1028,35 +1219,86 @@ export default function App() {
   ]);
 
   const spotlightJob = jobs[spotlightIdx] ?? jobs[0] ?? null;
+  const userRole: AuthRole = authStatus?.role || "operator";
+  const isOperatorRole = userRole === "operator";
   const isWorkMode = (mode === "operator" || mode === "cowork") && !kioskLocked;
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-canvas flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-accent">
+          <span className="monogram-seal w-12 h-12 rounded-2xl bg-surface border border-accent/35 flex items-center justify-center font-serif text-xl font-semibold">
+            189
+          </span>
+          <span className="text-[10px] uppercase tracking-[0.28em] text-ink-subtle">
+            189 Wedding Studio
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus && authStatus.authRequired && !authStatus.authenticated) {
+    return (
+      <LoginScreen
+        engineUrl={ENGINE_URL}
+        authStatus={authStatus}
+        darkMode={darkMode}
+        onToggleDarkMode={toggleDarkMode}
+        onLoginSuccess={(token, role) => {
+          setAuthToken(token);
+          if (role === "cowork") {
+            setMode("cowork");
+            setKioskLocked(false);
+          } else if (role === "sharing") {
+            setMode("gallery");
+            setKioskLocked(true);
+          } else {
+            setMode("operator");
+            setKioskLocked(false);
+          }
+          setAuthTick((t) => t + 1);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink pb-20 lg:pb-0">
       {/* Sticky Minimal Luxury Header */}
-      <header className="relative sticky top-0 z-30 h-14 sm:h-[68px] border-b border-line/80 bg-canvas/88 backdrop-blur-2xl px-3 sm:px-7 flex items-center justify-between gap-2">
+      <header className="relative sticky top-0 z-30 h-16 sm:h-[82px] border-b border-line/80 bg-canvas/90 backdrop-blur-2xl px-3 sm:px-8 flex items-center justify-between gap-2">
         <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px hairline-gold" />
         <button
           type="button"
           onClick={() => !kioskLocked && switchMode("operator")}
-          className="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0 group"
+          className="flex items-center gap-3 sm:gap-3.5 shrink-0 min-w-0 group"
         >
-          <span className="monogram-seal w-9 h-9 rounded-xl bg-surface/90 border border-accent/35 text-accent flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
-            <span className="font-serif text-[15px] font-semibold tracking-tight leading-none">
+          <span className="monogram-seal relative w-10 h-10 sm:w-[46px] sm:h-[46px] rounded-[14px] bg-gradient-to-br from-surface via-surface to-accent-soft/60 border border-accent/45 text-accent flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
+            <span className="pointer-events-none absolute inset-[3px] rounded-[10px] border border-accent/25" />
+            <span className="font-display text-[15px] sm:text-[17px] font-medium tracking-[0.04em] leading-none">
               189
             </span>
           </span>
           <div className="hidden sm:flex flex-col text-left leading-none min-w-0">
-            <div className="font-serif text-[20px] font-medium tracking-[0.02em] text-ink truncate">
-              189 Wedding Studio
+            <div className="flex items-baseline gap-2 whitespace-nowrap overflow-visible pb-1 pr-1">
+              <span className="font-display text-[23px] lg:text-[26px] font-medium tracking-[0.08em] text-accent leading-[1.15]">
+                189
+              </span>
+              <span className="font-serif italic text-[27px] lg:text-[31px] font-medium tracking-[0.015em] text-ink leading-[1.18]">
+                Wedding Studio
+              </span>
             </div>
-            <div className="text-[9.5px] tracking-[0.26em] uppercase text-accent/90 mt-1 truncate max-w-[210px]">
-              {activeEvent?.name || template?.name || "Bespoke Photobooth"}
+            <div className="flex items-center gap-2 -mt-0.5 min-w-0">
+              <span className="h-px w-4 bg-accent/55 shrink-0" />
+              <span className="text-[10px] tracking-[0.28em] uppercase text-ink-subtle truncate max-w-[260px]">
+                {activeEvent?.name || template?.name || "Bespoke Photobooth"}
+              </span>
             </div>
           </div>
         </button>
 
-        {/* Center: Mode Switcher */}
-        {!kioskLocked && (
+        {/* Center: Mode Switcher (Operator only) */}
+        {!kioskLocked && isOperatorRole && (
           <nav
             className="inline-flex items-center rounded-full bg-surface-subtle/80 border border-line p-0.5 text-[11px] sm:text-xs tracking-[0.02em]"
             aria-label="สลับโหมดหน้าจอ"
@@ -1087,9 +1329,15 @@ export default function App() {
           </nav>
         )}
 
+        {!kioskLocked && userRole === "cowork" && (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft border border-accent/30 px-3 py-1 text-[11px] font-medium text-accent">
+            Cowork Mode
+          </span>
+        )}
+
         {/* Right Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {!kioskLocked ? (
+          {!kioskLocked && isOperatorRole ? (
             <>
               <HealthPopover
                 health={health}
@@ -1106,11 +1354,37 @@ export default function App() {
               >
                 <IconSettings className="w-4 h-4" />
               </button>
+              {(authStatus?.authRequired || authStatus?.configured.operator) && (
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-line bg-surface/80 hover:border-rose-500/40 hover:text-rose-600 px-2.5 h-8 text-[11px] font-medium text-ink-muted transition"
+                  title="ออกจากระบบ"
+                >
+                  <IconUnlock className="w-3.5 h-3.5" />
+                  <span>ออก</span>
+                </button>
+              )}
             </>
+          ) : !kioskLocked && userRole === "cowork" ? (
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface/80 hover:border-rose-500/40 hover:text-rose-600 px-3 h-8 text-[11px] font-medium text-ink-muted transition"
+            >
+              <IconUnlock className="w-3.5 h-3.5" />
+              <span>ออกจากระบบ</span>
+            </button>
           ) : (
             <button
               type="button"
               onClick={() => {
+                if (userRole === "sharing") {
+                  if (window.confirm("ต้องการออกจากระบบโหมด Sharing ใช่ไหมครับ?")) {
+                    void handleLogout();
+                  }
+                  return;
+                }
                 if (!settings.kioskPin) {
                   switchMode("gallery", false);
                   pushToast("ปลดล็อกโหมด Kiosk แล้ว");
@@ -1178,12 +1452,12 @@ export default function App() {
 
       {/* ==================== OPERATOR / COWORK WORKSPACE ==================== */}
       {isWorkMode ? (
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <main className="flex-1 w-full max-w-[1580px] mx-auto px-3 sm:px-6 py-4 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
           {/* Left: Camera Contact Sheet */}
           <section
             className={`${
               mobileView === "photos" ? "flex" : "hidden lg:flex"
-            } lg:col-span-7 xl:col-span-8 flex-col gap-3.5 rounded-3xl transition ${
+            } lg:col-span-6 xl:col-span-7 flex-col gap-3.5 rounded-3xl transition ${
               draggingExternal ? "ring-2 ring-accent ring-offset-4 ring-offset-canvas" : ""
             }`}
             onDragOver={(e) => {
@@ -1350,34 +1624,138 @@ export default function App() {
               </div>
             </div>
 
-            {/* Event File Manager: Printed vs Unprinted Filter Pills */}
+            {/* Event File Manager: Printed vs Unprinted + Smart Pic Guard + Zones */}
             {photos.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                {(
-                  [
-                    ["all", "ทั้งหมด"],
-                    ["unprinted", "ยังไม่พิมพ์"],
-                    ["printed", "พิมพ์แล้ว"],
-                  ] as const
-                ).map(([k, label]) => (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {(
+                    [
+                      ["all", "ทั้งหมด"],
+                      ["unprinted", "ยังไม่พิมพ์"],
+                      ["printed", "พิมพ์แล้ว"],
+                      ["flagged", flaggedCount > 0 ? `ควรตรวจ (${flaggedCount})` : "ควรตรวจ"],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setPhotoPrintFilter(k)}
+                      className={`rounded-full px-3 py-1 font-medium border transition ${
+                        photoPrintFilter === k
+                          ? k === "flagged"
+                            ? "border-amber-500 bg-amber-500 text-white"
+                            : "border-ink bg-btn-primary text-btn-primary-text"
+                          : k === "flagged" && flaggedCount > 0
+                          ? "border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          : "border-line bg-surface text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                   <button
-                    key={k}
                     type="button"
-                    onClick={() => setPhotoPrintFilter(k)}
-                    className={`rounded-full px-3 py-1 font-medium border transition ${
-                      photoPrintFilter === k
-                        ? "border-ink bg-btn-primary text-btn-primary-text"
-                        : "border-line bg-surface text-ink-muted hover:text-ink"
+                    disabled={auditingPhotos}
+                    onClick={() => void handleAuditPhotos()}
+                    className="inline-flex items-center gap-1 rounded-full border border-line bg-surface hover:border-accent/50 px-3 py-1 font-medium text-ink-muted hover:text-accent transition disabled:opacity-50"
+                    title="วิเคราะห์รูปเบลอ มืด/จ้า และรูปซ้ำด้วย Local Pic Guard ($0 ค่า AI)"
+                  >
+                    <IconSparkles className="w-3 h-3" />
+                    {auditingPhotos ? "กำลังสแกน..." : "สแกน Pic Guard"}
+                  </button>
+                  {settings.activeLutId && (
+                    <span className="ml-auto rounded-full bg-accent-soft border border-accent/25 text-accent px-2.5 py-0.5 text-[10px] font-semibold">
+                      LUT: {luts.find((l) => l.id === settings.activeLutId)?.name || settings.activeLutId}
+                    </span>
+                  )}
+                </div>
+
+                {/* Sub-folder / Zone Pills */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-[10px] uppercase tracking-[0.16em] text-ink-subtle mr-0.5">
+                    โซน:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoFolderFilter("")}
+                    className={`rounded-full px-2.5 py-0.5 border transition ${
+                      photoFolderFilter === ""
+                        ? "border-accent bg-accent-soft text-accent font-medium"
+                        : "border-line bg-surface text-ink-muted"
                     }`}
                   >
-                    {label}
+                    ทุกโซน
                   </button>
-                ))}
-                {settings.activeLutId && (
-                  <span className="ml-auto rounded-full bg-accent-soft border border-accent/25 text-accent px-2.5 py-0.5 text-[10px] font-semibold">
-                    LUT: {luts.find((l) => l.id === settings.activeLutId)?.name || settings.activeLutId}
-                  </span>
-                )}
+                  {(activeEvent?.folders || []).map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={async () => {
+                        setPhotoFolderFilter(photoFolderFilter === z ? "" : z);
+                        if (activeEvent && isOperatorRole) {
+                          await handleUpdateEvent(activeEvent.id, {
+                            activeFolder: photoFolderFilter === z ? "" : z,
+                          });
+                        }
+                      }}
+                      className={`rounded-full px-2.5 py-0.5 border transition ${
+                        photoFolderFilter === z
+                          ? "border-accent bg-accent-soft text-accent font-medium"
+                          : "border-line bg-surface text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      {z}
+                    </button>
+                  ))}
+                  {isOperatorRole && !addingZone && (
+                    <button
+                      type="button"
+                      onClick={() => setAddingZone(true)}
+                      className="rounded-full px-2 py-0.5 border border-dashed border-line-strong text-ink-subtle hover:text-accent hover:border-accent/50 transition"
+                    >
+                      + โซน
+                    </button>
+                  )}
+                  {isOperatorRole && addingZone && activeEvent && (
+                    <form
+                      className="inline-flex items-center gap-1"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const name = quickZoneName.trim().slice(0, 40);
+                        if (!name) {
+                          setAddingZone(false);
+                          return;
+                        }
+                        const nextFolders = Array.from(
+                          new Set([...(activeEvent.folders || []), name])
+                        );
+                        await handleUpdateEvent(activeEvent.id, {
+                          folders: nextFolders,
+                          activeFolder: name,
+                        });
+                        setPhotoFolderFilter(name);
+                        setQuickZoneName("");
+                        setAddingZone(false);
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        type="text"
+                        value={quickZoneName}
+                        onChange={(e) => setQuickZoneName(e.target.value)}
+                        onBlur={() => !quickZoneName.trim() && setAddingZone(false)}
+                        placeholder="เช่น พิธีเช้า"
+                        className="w-24 rounded-full border border-accent bg-surface px-2.5 py-0.5 text-[11px] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-full bg-accent text-white px-2 py-0.5 text-[10px]"
+                      >
+                        เพิ่ม
+                      </button>
+                    </form>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1414,8 +1792,8 @@ export default function App() {
               <div
                 className={
                   density === "compact"
-                    ? "grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-2.5"
-                    : "grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3.5"
+                    ? "grid grid-cols-3 sm:grid-cols-4 gap-2 sm:gap-2.5"
+                    : "grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5"
                 }
               >
                 {visiblePhotos.map((photo) => {
@@ -1465,6 +1843,23 @@ export default function App() {
                           <span className="absolute top-2 left-2 rounded-full bg-emerald-600/90 text-white px-2 py-0.5 text-[9px] font-semibold inline-flex items-center gap-0.5">
                             <IconCheck className="w-2.5 h-2.5" />
                             พิมพ์แล้ว
+                          </span>
+                        )}
+
+                        {!photo.hidden && (photo.qualityFlags?.length ?? 0) > 0 && (
+                          <span
+                            className={`absolute ${
+                              isNew || (photo.usedCount ?? 0) > 0 ? "top-8" : "top-2"
+                            } left-2 rounded-full bg-amber-500/90 text-white px-2 py-0.5 text-[9px] font-semibold shadow-sm backdrop-blur-sm`}
+                            title={`คมชัด ${photo.sharpness ?? "-"} • แสง ${photo.avgLuma ?? "-"}`}
+                          >
+                            {photo.qualityFlags!.includes("blurry")
+                              ? "เบลอ?"
+                              : photo.qualityFlags!.includes("duplicate")
+                              ? "ซ้ำ?"
+                              : photo.qualityFlags!.includes("dark")
+                              ? "มืด?"
+                              : "จ้า?"}
                           </span>
                         )}
 
@@ -1543,7 +1938,7 @@ export default function App() {
               mobileView === "compose" || mobileView === "queue"
                 ? "flex"
                 : "hidden lg:flex"
-            } lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 flex-col gap-4`}
+            } lg:col-span-6 xl:col-span-5 lg:sticky lg:top-[98px] flex-col gap-3.5`}
           >
             <div className="rounded-2xl bg-surface border border-line/90 shadow-card overflow-hidden">
               {/* Desktop tabs */}
@@ -1610,7 +2005,7 @@ export default function App() {
                             : "grid grid-cols-12 gap-3 sm:gap-4 items-start"
                         }
                       >
-                        <div className={isLandscapeTpl ? "w-full flex flex-col items-center" : "col-span-7 flex flex-col items-center"}>
+                        <div className={isLandscapeTpl ? "w-full flex flex-col items-center" : "col-span-8 flex flex-col items-center"}>
                           <LiveStripPreview
                             engineUrl={ENGINE_URL}
                             template={template}
@@ -1633,7 +2028,7 @@ export default function App() {
                           />
                         </div>
 
-                        <div className={isLandscapeTpl ? "flex flex-col gap-3" : "col-span-5 flex flex-col gap-2.5 pt-1"}>
+                        <div className={isLandscapeTpl ? "flex flex-col gap-3" : "col-span-4 flex flex-col gap-2.5 pt-1"}>
                           <div>
                             <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">
                               Progress
@@ -1879,44 +2274,46 @@ export default function App() {
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      disabled={filledCount === 0 || submitting}
-                      onClick={() => setPreviewOpen(true)}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-line hover:border-accent/50 bg-surface hover:bg-accent-soft/40 disabled:opacity-35 py-2.5 text-xs font-medium tracking-[0.02em] text-ink transition-all duration-200"
-                    >
-                      <IconEye className="w-4 h-4" />
-                      พรีวิวก่อนพิมพ์
-                    </button>
+                    <div className="grid grid-cols-12 gap-2">
+                      <button
+                        type="button"
+                        disabled={filledCount === 0 || submitting}
+                        onClick={() => setPreviewOpen(true)}
+                        className="col-span-5 inline-flex items-center justify-center gap-1.5 rounded-xl border border-line hover:border-accent/50 bg-surface hover:bg-accent-soft/40 disabled:opacity-35 py-3 text-xs font-medium tracking-[0.02em] text-ink transition-all duration-200 whitespace-nowrap"
+                      >
+                        <IconEye className="w-4 h-4 shrink-0" />
+                        พรีวิว
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={filledCount === 0 || submitting}
-                      onClick={handleComposeAndPrint}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-btn-primary hover:bg-btn-primary-hover disabled:opacity-35 py-3.5 text-[13.5px] font-medium tracking-[0.03em] text-btn-primary-text shadow-card hover:shadow-strip transition-all duration-200 active:scale-[0.988]"
-                    >
-                      {submitting ? (
-                        <>
-                          <IconLoader className="w-4 h-4 animate-spin" />
-                          กำลังประกอบภาพ...
-                        </>
-                      ) : mode === "cowork" && !settings.autoPrintCowork ? (
-                        <>
-                          <IconCheck className="w-4 h-4" />
-                          ส่งเข้าคิวอนุมัติพิมพ์
-                        </>
-                      ) : printImmediately ? (
-                        <>
-                          <IconPrinter className="w-4 h-4" />
-                          สร้างสติ๊กเกอร์ &amp; พิมพ์ทันที
-                        </>
-                      ) : (
-                        <>
-                          <IconQr className="w-4 h-4" />
-                          สร้างไฟล์ &amp; QR เท่านั้น
-                        </>
-                      )}
-                    </button>
+                      <button
+                        type="button"
+                        disabled={filledCount === 0 || submitting}
+                        onClick={handleComposeAndPrint}
+                        className="col-span-7 inline-flex items-center justify-center gap-1.5 rounded-xl bg-btn-primary hover:bg-btn-primary-hover disabled:opacity-35 py-3 text-[13px] font-medium tracking-[0.02em] text-btn-primary-text shadow-card hover:shadow-strip transition-all duration-200 active:scale-[0.988] whitespace-nowrap"
+                      >
+                        {submitting ? (
+                          <>
+                            <IconLoader className="w-4 h-4 animate-spin shrink-0" />
+                            กำลังประกอบ...
+                          </>
+                        ) : mode === "cowork" && !settings.autoPrintCowork ? (
+                          <>
+                            <IconCheck className="w-4 h-4 shrink-0" />
+                            ส่งอนุมัติพิมพ์
+                          </>
+                        ) : printImmediately ? (
+                          <>
+                            <IconPrinter className="w-4 h-4 shrink-0" />
+                            พิมพ์ทันที
+                          </>
+                        ) : (
+                          <>
+                            <IconQr className="w-4 h-4 shrink-0" />
+                            สร้าง QR เท่านั้น
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -2239,14 +2636,25 @@ export default function App() {
               </span>
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-ink-muted"
-          >
-            <IconSettings className="w-5 h-5" />
-            <span>ตั้งค่า</span>
-          </button>
+          {isOperatorRole ? (
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-ink-muted"
+            >
+              <IconSettings className="w-5 h-5" />
+              <span>ตั้งค่า</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-ink-muted"
+            >
+              <IconUnlock className="w-5 h-5" />
+              <span>ออก</span>
+            </button>
+          )}
         </nav>
       )}
 
@@ -2403,7 +2811,7 @@ export default function App() {
       )}
 
       {/* ==================== STUDIO SETTINGS MODAL ==================== */}
-      {settingsOpen && (
+      {settingsOpen && isOperatorRole && (
         <StudioSettingsModal
           engineUrl={ENGINE_URL}
           settings={settings}
@@ -2412,6 +2820,10 @@ export default function App() {
           events={events}
           activeEvent={activeEvent}
           health={health}
+          authStatus={authStatus}
+          onSaveAuthConfig={handleSaveAuthConfig}
+          onRevokeOtherSessions={handleRevokeOtherSessions}
+          onLogout={handleLogout}
           onSaveSettings={handleSaveSettings}
           onOpenFrameBuilder={() => setFrameBuilderOpen(true)}
           onDeleteTemplate={handleDeleteTemplate}
@@ -2420,6 +2832,8 @@ export default function App() {
           onCreateEvent={handleCreateEvent}
           onUpdateEvent={handleUpdateEvent}
           onActivateEvent={handleActivateEvent}
+          onUploadEventMedia={handleUploadEventMedia}
+          onDeleteEventMedia={handleDeleteEventMedia}
           onResetPaper={handleResetPaper}
           onRetrySync={handleRetrySync}
           onBackupSession={handleBackupSession}
@@ -2462,6 +2876,7 @@ export default function App() {
         <LightboxModal
           photo={lightboxPhoto}
           engineUrl={ENGINE_URL}
+          folders={activeEvent?.folders || []}
           slotPosition={
             slots.indexOf(lightboxPhoto.id) !== -1
               ? slots.indexOf(lightboxPhoto.id)
@@ -2473,6 +2888,7 @@ export default function App() {
           onNext={() => setLightboxPhotoId(visiblePhotos[lightboxIndex + 1].id)}
           onToggleSelect={() => togglePhotoSelection(lightboxPhoto.id)}
           onToggleHidden={() => handleToggleHidden(lightboxPhoto)}
+          onChangeFolder={(folder) => void handleChangePhotoFolder(lightboxPhoto.id, folder)}
           onClose={() => setLightboxPhotoId(null)}
         />
       )}

@@ -4,7 +4,8 @@ import sharp from "sharp";
 import { v4 as uuidv4 } from "uuid";
 import type { RawPhotoRecord } from "@backdrop/shared";
 import { config } from "./config.js";
-import { insertRawPhoto } from "./db.js";
+import { getActiveEvent, getEventDhashes, insertRawPhoto } from "./db.js";
+import { analyzePhotoQuality } from "./pic-guard.js";
 
 const IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
 
@@ -43,12 +44,26 @@ export function startWatchFolder(onNewPhoto: (photo: RawPhotoRecord) => void): {
         .jpeg({ quality: 82 })
         .toFile(thumbPath);
 
+      const activeEvent = getActiveEvent();
+      let guard: Awaited<ReturnType<typeof analyzePhotoQuality>> | null = null;
+      try {
+        guard = await analyzePhotoQuality(filePath, getEventDhashes(activeEvent.id));
+      } catch (qErr) {
+        console.warn(`[PicGuard] Skip quality check for ${filename}:`, qErr);
+      }
+
       const record = insertRawPhoto({
         id,
         filename,
         filePath,
         thumbFile,
         capturedAt: new Date().toISOString(),
+        folder: activeEvent.activeFolder || "",
+        qualityScore: guard?.qualityScore ?? null,
+        qualityFlags: guard?.qualityFlags ?? [],
+        sharpness: guard?.sharpness ?? null,
+        avgLuma: guard?.avgLuma ?? null,
+        dhash: guard?.dhash ?? "",
       });
 
       if (record) {
