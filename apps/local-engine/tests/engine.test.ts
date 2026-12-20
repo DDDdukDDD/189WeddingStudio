@@ -13,7 +13,7 @@ Object.assign(process.env, {
   R2_ENDPOINT: "",
   CLOUD_BRIDGE_URL: "",
 });
-const { initDb, getDb, getStudioSettings, createEvent, getEventTitle, updateStudioSettings, getActiveEvent, getTotalPrintedSheetsRaw } =
+const { getSyncProgress, markRelay, nextRelay, queueRelay, retryFailedRelays, changeSections, insertRawPhoto, listRawPhotos, movePhotos, initDb, getDb, getStudioSettings, createEvent, getEventTitle, updateStudioSettings, getActiveEvent, getTotalPrintedSheetsRaw } =
   await import("../src/db.ts");
 const { initAuth, resolveAuthState, updateAuthConfig, attemptLogin } = await import("../src/auth.ts");
 const { isTrustedOrigin } = await import("../src/origin.ts");
@@ -88,4 +88,42 @@ test("only paper that went through a printer is counted, and the old figure does
   getDb().close();
   initDb();
   assert.equal(getTotalPrintedSheetsRaw() - getStudioSettings().sheetsBaseline, 7);
+});
+
+test("parts of the day are optional, and renaming or removing one keeps its photos", () => {
+  const ev = createEvent({ name: "Evening only" });
+  updateStudioSettings({ activeEventId: ev.id });
+  assert.deepEqual([ev.folders, ev.activeFolder], [[], ""]);
+  const shoot = (id: string) =>
+    insertRawPhoto({ id, filename: `${id}.jpg`, filePath: `/${id}.jpg`, thumbFile: "t", capturedAt: new Date().toISOString() });
+  const where = () => listRawPhotos(10, true, ev.id).map((p) => p.folder).sort();
+
+  shoot("s1");
+  changeSections(ev.id, { action: "add", name: "งานเย็น" });
+  shoot("s2");
+  assert.deepEqual(where(), ["", "งานเย็น"]);
+  assert.throws(() => changeSections(ev.id, { action: "add", name: "งานเย็น" }));
+  assert.throws(() => movePhotos(ev.id, ["s1"], "ไม่มี"));
+  assert.equal(movePhotos(ev.id, ["s1"], "งานเย็น"), 1);
+  assert.equal(changeSections(ev.id, { action: "rename", name: "งานเย็น", to: "ฉลอง" })!.activeFolder, "ฉลอง");
+  assert.deepEqual(where(), ["ฉลอง", "ฉลอง"]);
+  assert.deepEqual(changeSections(ev.id, { action: "remove", name: "ฉลอง" })!.folders, []);
+  assert.deepEqual(where(), ["", ""]);
+});
+
+test("camera photos wait for the website in order, and keep the couple they were taken for", () => {
+  const ev = createEvent({ name: "Relay" });
+  updateStudioSettings({ activeEventId: ev.id });
+  for (const id of ["r1", "r2"]) {
+    insertRawPhoto({ id, filename: id, filePath: `/${id}`, thumbFile: "t", capturedAt: `2026-01-01T00:00:0${id[1]}Z` });
+    queueRelay(id, "cloud-a");
+  }
+  assert.equal(nextRelay()?.id, "r1");
+  markRelay("r1", "sent");
+  markRelay("r2", "failed");
+  assert.equal(nextRelay(), undefined);
+  const { relayed, relayTotal, relayFailed } = getSyncProgress(ev.id);
+  assert.deepEqual([relayed, relayTotal, relayFailed], [1, 2, 1]);
+  assert.equal(retryFailedRelays(), 1);
+  assert.equal(nextRelay()?.relay_to, "cloud-a");
 });

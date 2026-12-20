@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import type { AuthRole, AuthStatus } from "@backdrop/shared";
+import { Split } from "../../../guest-web/src/Split";
+import cover from "../../../guest-web/public/cover.jpg";
 
 interface LoginScreenProps {
   engineUrl: string;
@@ -47,8 +49,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ engineUrl, authStatus,
   };
 
   return (
-    <main className="page message">
-      <h1>189 Studio</h1>
+    <Split image={cover}>
+      <h1>189<br />Wedding Studio</h1>
       <div className="opts" role="group" aria-label="เครื่องนี้ใช้ทำอะไร">
         {ROLES.map(([id, name]) => (
           <button
@@ -88,9 +90,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ engineUrl, authStatus,
         </form>
       ) : (
         <p style={{ maxWidth: "34ch" }}>
-          ยังไม่ได้ตั้งรหัส{label} เปิดโน้ตบุ๊กหน้างาน ไปที่ “งาน” แล้วเลือก “รหัสและสำรองข้อมูล”
+          ยังไม่ได้ตั้งรหัส{label} เปิดโน้ตบุ๊กหน้างาน ไปที่ “ตั้งค่า” แล้วเลือก “รหัสและสำรองข้อมูล”
         </p>
       )}
-    </main>
+    </Split>
   );
 };

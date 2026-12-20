@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   composeStripInBrowser,
   DEFAULT_CLOUD_LAB,
@@ -17,30 +17,36 @@ import {
   type StudioEvent,
   type useLiveList,
 } from "./api";
-import { AdjustDialog } from "./AdjustDialog";
+import { CardTools } from "./CardTools";
 import { LoadMore } from "./LoadMore";
+import { Progress } from "./Progress";
 import type { Sent } from "./QrView";
+import { Sections, type SectionChange } from "./Sections";
 import { printerText } from "./SentPane";
+import { UndoButtons, useUndo } from "./Undo";
 
-const TONES: Array<[CloudPhotoFilter, string]> = [
-  ["original", "ธรรมชาติ"],
-  ["warm", "อุ่น"],
-  ["bw", "ขาวดำ"],
-  ["fade", "ฟิล์ม"],
-];
+/** Which photos are listed, and in what order. */
+export interface Look {
+  q: string;
+  oldest: boolean;
+}
 
 export function PhotosPane(props: {
+  /** Which event is open; shown above the photos. */
+  head: ReactNode;
   event: StudioEvent;
   role: Role;
   photos: ReturnType<typeof useLiveList<Photo>>;
   zone: string;
   onZone: (z: string) => void;
+  look: Look;
+  onLook: (l: Look) => void;
   printer: Printer;
   notify: (m: string) => void;
   onSent: (s: Sent) => void;
   onEventChanged: () => Promise<void>;
 }) {
-  const { event, photos, zone, notify, printer } = props;
+  const { event, photos, zone, look, notify, printer } = props;
   const [picked, setPicked] = useState<Photo[]>([]);
   const [templateId, setTemplateId] = useState(event.templateId);
   const [fit, setFit] = useState<"cover" | "contain">("cover");
@@ -56,9 +62,11 @@ export function PhotosPane(props: {
   const [preview, setPreview] = useState("");
   const [previewError, setPreviewError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [adjust, setAdjust] = useState(false);
-  const [progress, setProgress] = useState("");
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [finding, setFinding] = useState(false);
   const [failed, setFailed] = useState<File[]>([]);
+  const [moving, setMoving] = useState<string[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
 
@@ -75,6 +83,23 @@ export function PhotosPane(props: {
       footer: event.footerText,
     });
   }, [event.templateId, event.title, event.name, event.subtitle, event.dateText, event.footerText]);
+
+  const history = useUndo({ templateId, fit, tone, lab, words }, (was) => {
+    setTemplateId(was.templateId);
+    setPicked((p) => p.slice(-getCloudTemplate(was.templateId).photosRequired));
+    setFit(was.fit);
+    setTone(was.tone);
+    setLab(was.lab);
+    setWords(was.words);
+  });
+
+  // Closing the page now would leave photos behind.
+  useEffect(() => {
+    if (!progress) return;
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", stay);
+    return () => window.removeEventListener("beforeunload", stay);
+  }, [progress]);
 
   // Start with the newest photo so a card is ready to send at once.
   const started = useRef(false);
@@ -110,7 +135,11 @@ export function PhotosPane(props: {
     }
     let gone = false;
     const t = window.setTimeout(() => {
-      composeStripInBrowser({ ...cardInput, guestUrl: `${window.location.origin}/p/preview` })
+      composeStripInBrowser({
+        ...cardInput,
+        ...(comparing && { filter: "original" as const, photoLab: DEFAULT_CLOUD_LAB }),
+        guestUrl: `${window.location.origin}/p/preview`,
+      })
         .then((r) => !gone && setPreview(r.stripDataUrl))
         .catch(() => !gone && setPreviewError("เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น"));
     }, 120);
@@ -118,14 +147,53 @@ export function PhotosPane(props: {
       gone = true;
       window.clearTimeout(t);
     };
-  }, [cardInput]);
+  }, [cardInput, comparing]);
 
-  const toggle = (p: Photo) =>
+  const refile = (fix: (p: Photo) => Photo) => {
+    photos.change(fix);
+    setPicked((old) => old.map(fix));
+  };
+
+  const changeSections = async (c: SectionChange) => {
+    try {
+      await api(`/events/${event.id}/sections`, "POST", c);
+      if (c.action === "rename" || c.action === "remove") {
+        const next = c.action === "rename" ? c.to : "";
+        refile((p) => (p.folder === c.name ? { ...p, folder: next } : p));
+      }
+      await props.onEventChanged();
+      if (c.action === "add") notify(`เพิ่ม “${c.name}” แล้ว รูปใหม่จะเข้าช่วงนี้`);
+      if (c.action === "into") notify(c.name ? `รูปใหม่จะเข้า “${c.name}”` : "รูปใหม่จะไม่แยกช่วง");
+      return true;
+    } catch (err) {
+      notify((err as Error).message);
+      return false;
+    }
+  };
+
+  const movePhotos = async (ids: string[], to: string) => {
+    try {
+      await api(`/events/${event.id}/photos/move`, "POST", { ids, folder: to });
+      refile((p) => (ids.includes(p.id) ? { ...p, folder: to } : p));
+      setMoving(null);
+      notify(to ? `ย้าย ${ids.length} รูปไป “${to}” แล้ว` : `ย้าย ${ids.length} รูปออกจากช่วงแล้ว`);
+      await refresh();
+    } catch (err) {
+      notify((err as Error).message);
+    }
+  };
+
+  const toggle = (p: Photo) => {
+    if (moving) {
+      setMoving(moving.includes(p.id) ? moving.filter((x) => x !== p.id) : [...moving, p.id]);
+      return;
+    }
     setPicked((old) => {
       if (need === 1) return [p];
       if (old.some((x) => x.id === p.id)) return old.filter((x) => x.id !== p.id);
       return [...old, p].slice(-need);
     });
+  };
 
   const send = async () => {
     setBusy(true);
@@ -140,7 +208,7 @@ export function PhotosPane(props: {
         const fd = new FormData();
         fd.append("uuid", uuid);
         fd.append("templateId", template.id);
-        fd.append("folder", picked[0]?.folder || zone);
+        fd.append("folder", picked[0]?.folder || "");
         fd.append("filter", tone);
         fd.append("printNow", String(print && canPrint));
         fd.append("copies", String(copies));
@@ -172,11 +240,11 @@ export function PhotosPane(props: {
   const upload = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
-      const folder = zone || event.folders[0] || "";
+      const folder = zone || event.activeFolder;
       const bad: File[] = [];
       setFailed([]);
       for (let i = 0; i < files.length; i++) {
-        setProgress(`เพิ่มรูป ${i + 1} จาก ${files.length}`);
+        setProgress({ done: i, total: files.length });
         try {
           const r = await resizeImageForCloud(files[i], 2400, 0.88);
           const fd = new FormData();
@@ -191,14 +259,14 @@ export function PhotosPane(props: {
           bad.push(files[i]);
         }
       }
-      setProgress("");
+      setProgress(null);
       setFailed(bad);
       if (bad.length < files.length) {
         notify(`เพิ่ม ${files.length - bad.length} รูป${folder ? `ใน “${folder}”` : ""} แล้ว`);
       }
       await refresh();
     },
-    [event.id, event.folders, zone, notify, refresh]
+    [event.id, event.activeFolder, zone, notify, refresh]
   );
 
   const onFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -218,7 +286,6 @@ export function PhotosPane(props: {
         setPicked((old) => old.filter((x) => x.id !== p.id));
         await refresh();
       }
-      setAdjust(false);
     } catch (err) {
       notify((err as Error).message);
     }
@@ -228,16 +295,10 @@ export function PhotosPane(props: {
   return (
     <div className="work">
       <section className="pick" aria-label="รูปจากงาน">
-        <div className="bar">
-          <div className="opts" role="group" aria-label="ช่วงของงาน">
-            {["", ...event.folders].map((z) => (
-              <button key={z} aria-pressed={zone === z} onClick={() => props.onZone(z)}>
-                {z || "ทั้งหมด"}
-              </button>
-            ))}
-          </div>
+        <div className="top">
+          {props.head}
           <div className="tools">
-            {need > 1 && photos.items.length >= need && (
+            {need > 1 && photos.items.length >= need && !look.q && !look.oldest && (
               <button className="txt" onClick={() => setPicked(photos.items.slice(0, need))}>
                 {need} รูปล่าสุด
               </button>
@@ -256,9 +317,35 @@ export function PhotosPane(props: {
               disabled={Boolean(progress)}
               onClick={() => fileInput.current?.click()}
             >
-              {progress || "เพิ่มรูป"}
+              {progress ? "กำลังเพิ่ม" : "เพิ่มรูป"}
+            </button>
+            <button
+              className="txt"
+              aria-expanded={finding}
+              onClick={() => {
+                if (finding) props.onLook({ q: "", oldest: false });
+                setFinding(!finding);
+              }}
+            >
+              {finding ? "เลิกค้นหา" : "ค้นหา"}
             </button>
           </div>
+        </div>
+        <Sections
+          names={event.folders}
+          current={zone}
+          onCurrent={(z) => {
+            props.onZone(z);
+            setMoving((m) => m && []);
+          }}
+          into={event.activeFolder}
+          onChange={changeSections}
+          canEdit={props.role === "owner"}
+          moving={moving}
+          onMoving={setMoving}
+          shown={photos.items.map((p) => p.id)}
+          onMove={movePhotos}
+        >
           <input
             ref={fileInput}
             type="file"
@@ -275,19 +362,34 @@ export function PhotosPane(props: {
             hidden
             onChange={onFiles}
           />
-        </div>
-        {failed.length > 0 && (
-          <div className="row bad" role="alert">
-            เพิ่มไม่สำเร็จ {failed.length} รูป
-            <button className="txt" onClick={() => void upload(failed)}>
-              ลองใหม่
+        </Sections>
+        {finding && (
+          <div className="find">
+            <input
+              id="photo-search"
+              type="search"
+              autoFocus
+              aria-label="ชื่อไฟล์"
+              placeholder="ชื่อไฟล์"
+              value={look.q}
+              onChange={(e) => props.onLook({ ...look, q: e.target.value })}
+            />
+            <button className="txt" onClick={() => props.onLook({ ...look, oldest: !look.oldest })}>
+              {look.oldest ? "เรียงเก่าไปใหม่" : "เรียงใหม่ไปเก่า"}
             </button>
+            {look.q.trim() && photos.loaded && (
+              <span className="mute small" role="status">
+                พบ {photos.total} รูป
+              </span>
+            )}
           </div>
         )}
         {photos.items.length > 0 && (
           <div className="shots">
             {photos.items.map((p) => {
-              const at = picked.findIndex((x) => x.id === p.id);
+              const at = moving
+                ? moving.indexOf(p.id)
+                : picked.findIndex((x) => x.id === p.id);
               return (
                 <button
                   key={p.id}
@@ -296,13 +398,18 @@ export function PhotosPane(props: {
                   onClick={() => toggle(p)}
                 >
                   <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" />
-                  {at >= 0 && <i>{need > 1 ? `รูปที่ ${at + 1}` : "เลือกแล้ว"}</i>}
+                  {at >= 0 && <i>{!moving && need > 1 ? `รูปที่ ${at + 1}` : "เลือกแล้ว"}</i>}
                 </button>
               );
             })}
           </div>
         )}
-        {photos.loaded && photos.items.length === 0 && (
+        {photos.loaded && photos.items.length === 0 && look.q.trim() && (
+          <div className="message mute" style={{ minHeight: "30dvh" }}>
+            ไม่พบชื่อไฟล์นี้
+          </div>
+        )}
+        {photos.loaded && photos.items.length === 0 && !look.q.trim() && (
           <div className="message" style={{ minHeight: "44dvh" }}>
             <h2>{zone ? `ยังไม่มีรูปใน “${zone}”` : "รูปแรกกำลังจะมา"}</h2>
             <p className="mute">เพิ่มรูปจากเครื่องนี้ หรือรอรูปจากกล้อง หน้านี้จะแสดงให้เอง</p>
@@ -312,10 +419,24 @@ export function PhotosPane(props: {
           </div>
         )}
         <LoadMore next={photos.next} onMore={photos.loadMore} />
+        {(progress || failed.length > 0) && (
+          <div className="sending">
+            {progress && <Progress label="กำลังเพิ่มรูป อย่าเพิ่งปิดหน้านี้" {...progress} />}
+            {failed.length > 0 && (
+              <div className="row bad" role="alert">
+                เพิ่มไม่สำเร็จ {failed.length} รูป
+                <button className="txt" onClick={() => void upload(failed)}>
+                  ลองใหม่
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
-      <section className="make" aria-label="การ์ด">
+      <section className={template.layoutMode === "postcard" && template.canvasWidth > template.canvasHeight ? "make wide" : "make"} aria-label="การ์ด">
         <div className="sheet">
+          <UndoButtons {...history} />
           {previewError ? (
             <p className="bad">{previewError}</p>
           ) : preview ? (
@@ -324,14 +445,27 @@ export function PhotosPane(props: {
             <p className="mute">{picked.length ? "" : "แตะรูปเพื่อทำการ์ด"}</p>
           )}
         </div>
-        <div className="ctl">
-          <div className="opts" role="group" aria-label="โทนสี">
-            {TONES.map(([id, label]) => (
-              <button key={id} aria-pressed={tone === id} onClick={() => setTone(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
+        <CardTools
+          templateId={templateId}
+          onTemplate={(id) => {
+            setTemplateId(id);
+            setPicked((p) => p.slice(-getCloudTemplate(id).photosRequired));
+          }}
+          fit={fit}
+          onFit={setFit}
+          tone={tone}
+          onTone={setTone}
+          words={words}
+          onWords={setWords}
+          lab={lab}
+          onLab={setLab}
+          presets={LAB_PRESETS}
+          onCompare={setComparing}
+          photo={picked[picked.length - 1]}
+          canEditEvent={props.role === "owner"}
+          onPhoto={ownerAct}
+        />
+        <div className="foot">
           {picked.length > 0 && missing > 0 && (
             <p className="small mute">
               เลือกแล้ว {picked.length} จาก {need} รูป ช่องที่เหลือจะใช้รูปซ้ำ
@@ -374,36 +508,11 @@ export function PhotosPane(props: {
           >
             {busy ? "กำลังสร้าง" : print && canPrint ? "สร้าง QR และพิมพ์" : "สร้าง QR"}
           </button>
-          <div className="links">
-            <button className="txt" onClick={() => setAdjust(true)}>
-              ปรับการ์ด
-            </button>
-          </div>
           {printer.state && !printer.online && (
             <p className="small bad">{printerText(printer)}</p>
           )}
         </div>
       </section>
-
-      {adjust && (
-        <AdjustDialog
-          templateId={templateId}
-          onTemplate={(id) => {
-            setTemplateId(id);
-            setPicked((p) => p.slice(-getCloudTemplate(id).photosRequired));
-          }}
-          fit={fit}
-          onFit={setFit}
-          words={words}
-          onWords={setWords}
-          lab={lab}
-          onLab={setLab}
-          presets={LAB_PRESETS}
-          photo={props.role === "owner" ? picked[picked.length - 1] : undefined}
-          onPhoto={ownerAct}
-          onClose={() => setAdjust(false)}
-        />
-      )}
     </div>
   );
 }

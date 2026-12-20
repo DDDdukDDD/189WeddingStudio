@@ -11,7 +11,6 @@ interface NewEventWizardModalProps {
     dateText: string;
     studioCredit: string;
     templateId: string;
-    folders: string[];
     brandingTitle: string;
     brandingFooter: string;
     showCustomText: boolean;
@@ -23,7 +22,6 @@ interface NewEventWizardModalProps {
   onClose: () => void;
 }
 
-const DEFAULT_ZONES = ["พิธีเช้า", "Backdrop", "ฉลองเย็น", "After-Party"];
 const ACCENTS = ["#9E7C44", "#171512", "#6E5A4F", "#4A6B5D", "#7A5268", "#3F5B78"];
 
 export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
@@ -39,8 +37,6 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
   );
   const [studioCredit, setStudioCredit] = useState("189 Wedding Studio");
   const [templateId, setTemplateId] = useState(defaultTemplateId);
-  const [folders, setFolders] = useState<string[]>([...DEFAULT_ZONES]);
-  const [zoneInput, setZoneInput] = useState("");
   const [brandingTitle, setBrandingTitle] = useState("");
   const [brandingFooter, setBrandingFooter] = useState("ขอบคุณที่มาร่วมยินดีในวันสำคัญของเรา");
   const [showCustomText, setShowCustomText] = useState(true);
@@ -50,19 +46,6 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
-
-  const handleToggleZone = (z: string) => {
-    setFolders((prev) =>
-      prev.includes(z) ? prev.filter((x) => x !== z) : [...prev, z]
-    );
-  };
-
-  const handleAddCustomZone = () => {
-    const clean = zoneInput.trim().slice(0, 40);
-    if (!clean) return;
-    if (!folders.includes(clean)) setFolders((prev) => [...prev, clean]);
-    setZoneInput("");
-  };
 
   const [error, setError] = useState("");
   const handleSubmit = async (e: React.FormEvent) => {
@@ -75,7 +58,6 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
         dateText: dateText.trim(),
         studioCredit: studioCredit.trim() || "189 Wedding Studio",
         templateId,
-        folders,
         brandingTitle: (brandingTitle || name).trim(),
         brandingFooter: brandingFooter.trim(),
         showCustomText,
@@ -194,56 +176,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
             </div>
           </div>
 
-          {/* 3. Zones */}
-          <div>
-            <span className="text-sm font-medium text-ink-muted block mb-2">
-              ช่วงของงาน
-            </span>
-            <div className="flex flex-wrap gap-1.5 mb-2">
-              {Array.from(new Set([...DEFAULT_ZONES, ...folders])).map((z) => {
-                const on = folders.includes(z);
-                return (
-                  <button
-                    key={z}
-                    type="button"
-                    onClick={() => handleToggleZone(z)}
-                    className={` border px-3 py-1 text-sm transition ${
-                      on
-                        ? "border-accent bg-accent-soft text-accent font-medium"
-                        : "border-line bg-surface text-ink-muted"
-                    }`}
-                  >
-                    {on ? "✓ " : "+ "}
-                    {z}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={zoneInput}
-                onChange={(e) => setZoneInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleAddCustomZone();
-                  }
-                }}
-                placeholder="เพิ่มช่วงเอง"
-                className="flex-1 rounded-xl border border-line bg-surface-subtle/50 px-3 py-1.5 text-xs"
-              />
-              <button
-                type="button"
-                onClick={handleAddCustomZone}
-                className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink"
-              >
-                เพิ่ม
-              </button>
-            </div>
-          </div>
-
-          {/* 4. Branding & Cover Banner */}
+          {/* 3. Branding & Cover Banner */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="space-y-2.5">
               <label className="block">

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { HealthStatus } from "@backdrop/shared";
+import { Progress } from "../../../guest-web/src/studio/Progress";
 import { stationText } from "../lib/words";
 
 interface HealthPopoverProps {
@@ -81,8 +82,24 @@ export const HealthPopover: React.FC<HealthPopoverProps> = (props) => {
               </li>
             ))}
           </ul>
+          {health && health.cloudEnabled && health.cardsTotal > 0 && (
+            <Progress
+              label="การ์ดขึ้นอินเทอร์เน็ต"
+              done={health.cardsUploaded}
+              total={health.cardsTotal}
+              failed={health.failedUploads}
+            />
+          )}
+          {health && health.relayTotal > 0 && (
+            <Progress
+              label="รูปจากกล้องขึ้นเว็บ Studio"
+              done={health.relayed}
+              total={health.relayTotal}
+              failed={health.relayFailed}
+            />
+          )}
           <div className="links">
-            {health?.cloudEnabled && health.failedUploads > 0 && (
+            {health && (health.failedUploads > 0 || health.relayFailed > 0) && (
               <button type="button" className="txt" onClick={props.onRetrySync}>
                 ส่งใหม่
               </button>
@@ -97,6 +114,9 @@ export const HealthPopover: React.FC<HealthPopoverProps> = (props) => {
             >
               ตั้งค่าเครื่องพิมพ์และกล้อง
             </button>
+            <a className="txt" href="/manual" target="_blank" rel="noreferrer">
+              คู่มือ
+            </a>
           </div>
           {health && (
             <>

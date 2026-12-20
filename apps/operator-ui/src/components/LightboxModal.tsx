@@ -111,10 +111,10 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               value={photo.folder || ""}
               onChange={(e) => onChangeFolder(e.target.value)}
               className=" bg-white/10 border border-white/20 text-white text-xs px-3 py-1.5 focus:outline-none"
-              title="ย้ายโซน/โฟลเดอร์ย่อย"
+              title="ย้ายไปช่วงอื่น"
             >
               <option value="" className="text-black">
-                ทั่วไป
+                ไม่แยกช่วง
               </option>
               {folders.map((f) => (
                 <option key={f} value={f} className="text-black">

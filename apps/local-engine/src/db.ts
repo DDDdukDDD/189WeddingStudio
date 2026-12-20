@@ -104,6 +104,9 @@ export function initDb(): Database.Database {
   ensureColumn("raw_photos", "sharpness", "INTEGER");
   ensureColumn("raw_photos", "avg_luma", "INTEGER");
   ensureColumn("raw_photos", "dhash", "TEXT NOT NULL DEFAULT ''");
+  // Where a camera photo must be sent on the website, fixed when it was taken: never the next couple's event.
+  ensureColumn("raw_photos", "relay_to", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn("raw_photos", "relay_status", "TEXT NOT NULL DEFAULT ''");
   ensureColumn("print_jobs", "folder", "TEXT NOT NULL DEFAULT ''");
 
   // Ensure default event always exists and backfill legacy rows
@@ -212,6 +215,7 @@ export function updateStudioSettings(patch: Partial<StudioSettings>): StudioSett
       warmth: clamp(patch.photoLab.warmth, -30, 30, current.photoLab.warmth),
       saturation: clamp(patch.photoLab.saturation, -50, 50, current.photoLab.saturation),
       softGlow: clamp(patch.photoLab.softGlow, 0, 40, current.photoLab.softGlow),
+      skin: clamp(patch.photoLab.skin, 0, 100, current.photoLab.skin),
     });
   }
   if (typeof patch.paperCapacity === "number" && Number.isFinite(patch.paperCapacity)) {
@@ -359,6 +363,60 @@ export function updateEvent(id: string, patch: Partial<EventProfile>): EventProf
     id
   );
   return getEventById(id);
+}
+
+const MAX_FOLDERS = 16;
+
+/** Parts of the day. Renaming or removing one takes its photos and cards along. Throws a message for the team. */
+export function changeSections(
+  id: string,
+  input: { action?: string; name?: string; to?: string }
+): EventProfile | null {
+  const event = getEventById(id);
+  if (!event) return null;
+  const clean = (v: unknown) => String(v ?? "").trim().slice(0, 40);
+  const name = clean(input.name);
+  const to = clean(input.to);
+  const { action } = input;
+  let { folders, activeFolder } = event;
+
+  if (action === "add" || action === "rename") {
+    const fresh = action === "add" ? name : to;
+    if (!fresh || fresh === "ทั้งหมด") throw new Error("ใส่ชื่อช่วงก่อน");
+    const clash = folders.some(
+      (x) => !(action === "rename" && x === name) && x.toLowerCase() === fresh.toLowerCase()
+    );
+    if (clash) throw new Error(`มีช่วง “${fresh}” แล้ว`);
+  }
+  if (action !== "add" && name && !folders.includes(name)) throw new Error("ไม่พบช่วงนี้");
+
+  if (action === "add") {
+    if (folders.length >= MAX_FOLDERS) throw new Error(`แยกได้ไม่เกิน ${MAX_FOLDERS} ช่วง`);
+    folders = [...folders, name];
+    activeFolder = name;
+  } else if (action === "into") {
+    activeFolder = name;
+  } else if ((action === "rename" || action === "remove") && name) {
+    const next = action === "rename" ? to : "";
+    folders = next ? folders.map((x) => (x === name ? next : x)) : folders.filter((x) => x !== name);
+    if (activeFolder === name) activeFolder = next;
+    for (const table of ["raw_photos", "print_jobs"]) {
+      db.prepare(`UPDATE ${table} SET folder = ? WHERE event_id = ? AND folder = ?`).run(next, id, name);
+    }
+  } else {
+    throw new Error("คำสั่งไม่ถูกต้อง");
+  }
+  return updateEvent(id, { folders, activeFolder });
+}
+
+export function movePhotos(eventId: string, ids: string[], folder: string): number {
+  const event = getEventById(eventId);
+  if (!event || (folder && !event.folders.includes(folder))) throw new Error("ไม่พบช่วงนี้");
+  return db
+    .prepare(
+      `UPDATE raw_photos SET folder = ? WHERE event_id = ? AND id IN (SELECT value FROM json_each(?))`
+    )
+    .run(folder, eventId, JSON.stringify(ids.map(String))).changes;
 }
 
 export function setEventMediaFile(
@@ -536,6 +594,54 @@ export function setRawPhotoFolder(id: string, folder: string): RawPhotoRecord | 
     .prepare(`SELECT ${PHOTO_SELECT_COLS} FROM raw_photos WHERE id = ?`)
     .get(id) as any;
   return row ? mapPhotoRow(row) : null;
+}
+
+export function queueRelay(photoId: string, cloudEventId: string): void {
+  db.prepare(`UPDATE raw_photos SET relay_to = ?, relay_status = 'pending' WHERE id = ?`).run(
+    cloudEventId,
+    photoId
+  );
+}
+
+export function nextRelay():
+  | { id: string; filename: string; file_path: string; folder: string; relay_to: string }
+  | undefined {
+  return db
+    .prepare(
+      `SELECT id, filename, file_path, folder, relay_to FROM raw_photos
+       WHERE relay_status = 'pending' ORDER BY captured_at ASC LIMIT 1`
+    )
+    .get() as any;
+}
+
+export function markRelay(photoId: string, status: "sent" | "failed"): void {
+  db.prepare(`UPDATE raw_photos SET relay_status = ? WHERE id = ?`).run(status, photoId);
+}
+
+export function retryFailedRelays(): number {
+  return db
+    .prepare(`UPDATE raw_photos SET relay_status = 'pending' WHERE relay_status = 'failed'`)
+    .run().changes;
+}
+
+/** How far this event has reached the internet: cards for guests, and camera photos for Cloud Studio. */
+export function getSyncProgress(eventId: string) {
+  return db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM print_jobs WHERE event_id = @e AND archived = 0 AND upload_status = 'uploaded') AS cardsUploaded,
+         (SELECT COUNT(*) FROM print_jobs WHERE event_id = @e AND archived = 0 AND upload_status != 'skipped') AS cardsTotal,
+         (SELECT COUNT(*) FROM raw_photos WHERE event_id = @e AND relay_status = 'sent') AS relayed,
+         (SELECT COUNT(*) FROM raw_photos WHERE event_id = @e AND relay_status != '') AS relayTotal,
+         (SELECT COUNT(*) FROM raw_photos WHERE event_id = @e AND relay_status = 'failed') AS relayFailed`
+    )
+    .get({ e: eventId }) as {
+    cardsUploaded: number;
+    cardsTotal: number;
+    relayed: number;
+    relayTotal: number;
+    relayFailed: number;
+  };
 }
 
 export function getEventDhashes(eventId: string): Array<{ id: string; dhash: string }> {

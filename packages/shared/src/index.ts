@@ -1,3 +1,5 @@
+export { smoothSkin } from "./skin.js";
+
 export interface SlotRect {
   x: number;
   y: number;
@@ -28,6 +30,7 @@ export interface PhotoLabSettings {
   warmth: number; // -30 .. 30
   saturation: number; // -50 .. 50
   softGlow: number; // 0 .. 40 (subtle wedding skin softness approximation)
+  skin: number; // 0 .. 100 (evens skin, keeps eyes, hair and lace sharp)
 }
 
 export const DEFAULT_PHOTO_LAB: PhotoLabSettings = {
@@ -36,6 +39,7 @@ export const DEFAULT_PHOTO_LAB: PhotoLabSettings = {
   warmth: 0,
   saturation: 0,
   softGlow: 0,
+  skin: 0,
 };
 
 export interface SlotAdjustment {
@@ -191,6 +195,13 @@ export interface HealthStatus {
   cloudEnabled: boolean;
   pendingUploads: number;
   failedUploads: number;
+  /** Cards of this event that guests can already open, out of all its cards. */
+  cardsUploaded: number;
+  cardsTotal: number;
+  /** Camera photos of this event sent on to Cloud Studio. */
+  relayed: number;
+  relayTotal: number;
+  relayFailed: number;
   pendingPrints: number;
   awaitingApprovalCount: number;
   totalPrintedSheets: number;

@@ -10,20 +10,20 @@ export function escapeHtml(s: string): string {
 
 // Same look as the cloud guest pages. Fonts come from the network when there is one; the page works without.
 const CSS = `
-*{box-sizing:border-box}body{margin:0;background:#fff;color:#141414;font:16px/1.6 "IBM Plex Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}body{margin:0;background:#fbf6ec;color:#2a2319;font:16px/1.6 "IBM Plex Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
 h1,h2{font-family:"Cormorant Garamond","Noto Serif Thai",Georgia,serif;font-weight:400;line-height:1.2;margin:0;text-wrap:balance}h1{font-size:clamp(32px,8vw,54px)}h2{font-size:26px}
-img{display:block;max-width:100%}a{color:inherit}.mute{color:#5c5b58}.small{font-size:14px}
-.go{display:flex;align-items:center;justify-content:center;width:100%;min-height:56px;background:#141414;color:#fff;text-decoration:none;font-size:17px;font-weight:500;border:0;cursor:pointer}
+img{display:block;max-width:100%}a{color:inherit}.mute{color:#695d49}.small{font-size:14px}
+.go{display:flex;align-items:center;justify-content:center;width:100%;min-height:56px;background:#80602b;color:#fff;text-decoration:none;font-size:17px;font-weight:500;border:0;cursor:pointer}
 .links{display:flex;justify-content:center;gap:32px}.links a{min-height:44px;display:flex;align-items:center;text-underline-offset:5px}
 :focus-visible{outline:2px solid #86642c;outline-offset:3px}
 .photo{min-height:100dvh;display:flex;flex-direction:column}.photo header{text-align:center;padding:20px 16px 14px}.photo h1{font-size:32px}
-.photo figure{margin:0;flex:1;min-height:0;background:#efefed;display:grid;place-items:center;padding:20px}.photo figure img{max-height:62dvh;box-shadow:0 18px 40px #0003}
+.photo figure{margin:0;flex:1;min-height:0;background:#f0e6d2;display:grid;place-items:center;padding:20px}.photo figure img{max-height:62dvh;box-shadow:0 18px 40px #0003}
 .act{width:100%;max-width:480px;margin:auto;padding:16px;display:grid;gap:6px;text-align:center}
 .solo{padding:28px 16px 48px;max-width:760px;margin:auto}.solo div{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;margin-top:14px}.solo img{width:100%;aspect-ratio:1;object-fit:cover}.solo a{font-size:14px}
 .cover{position:relative;min-height:min(64dvh,560px);display:grid;align-content:end;color:#fff;padding:28px max(5vw,16px);background:#141414;overflow:hidden}.cover>img.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.cover::after{content:"";position:absolute;inset:35% 0 0;background:linear-gradient(transparent,#000b)}.cover>div{position:relative;z-index:1}
 .plain{padding:56px max(5vw,16px) 12px}.logo{max-height:44px;max-width:170px;margin-bottom:14px;object-fit:contain}
-nav{display:flex;gap:24px;overflow-x:auto;padding:10px max(5vw,16px);position:sticky;top:0;background:#fff;z-index:2}nav button{flex:none;font:inherit;background:none;border:0;border-bottom:1.5px solid transparent;min-height:44px;padding:0;color:#5c5b58;cursor:pointer}nav button[aria-pressed=true]{color:#141414;border-color:#86642c;font-weight:500}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:6px}.grid a{background:#efefed;display:grid;place-items:center;aspect-ratio:3/4;padding:8px}.grid a[hidden]{display:none}.grid img{max-height:100%;width:100%;height:100%;object-fit:contain}
+nav{display:flex;gap:24px;overflow-x:auto;padding:10px max(5vw,16px);position:sticky;top:0;background:#fbf6ec;z-index:2}nav button{flex:none;font:inherit;background:none;border:0;border-bottom:1.5px solid transparent;min-height:44px;padding:0;color:#695d49;cursor:pointer}nav button[aria-pressed=true]{color:#141414;border-color:#86642c;font-weight:500}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:6px}.grid a{background:#f0e6d2;display:grid;place-items:center;aspect-ratio:3/4;padding:8px}.grid a[hidden]{display:none}.grid img{max-height:100%;width:100%;height:100%;object-fit:contain}
 .empty{padding:80px 20px;text-align:center}footer{padding:36px 16px;text-align:center}`;
 
 function page(title: string, body: string): string {
@@ -55,7 +55,7 @@ export function renderAlbum(event: EventProfile, title: string, jobs: PrintJobRe
   return page(
     title,
     `${event.coverUrl ? `<header class="cover"><img class="bg" src="${escapeHtml(event.coverUrl)}" alt=""/><div>${head}</div></header>` : `<header class="plain">${head}</header>`}
-${zones.length > 1 ? `<nav aria-label="ช่วงของงาน"><button aria-pressed="true" data-z="">ทั้งหมด</button>${zones.map((z) => `<button aria-pressed="false" data-z="${escapeHtml(z)}">${escapeHtml(z)}</button>`).join("")}</nav>` : ""}
+${zones.length > 1 || (zones.length === 1 && jobs.some((j) => !j.folder)) ? `<nav aria-label="ช่วงของงาน"><button aria-pressed="true" data-z="">ทั้งหมด</button>${zones.map((z) => `<button aria-pressed="false" data-z="${escapeHtml(z)}">${escapeHtml(z)}</button>`).join("")}</nav>` : ""}
 ${jobs.length ? `<main class="grid">${cards}</main>` : `<main class="empty mute">ภาพแรกกำลังจะมา เปิดหน้านี้อีกครั้งหลังเริ่มถ่าย</main>`}
 <footer class="small mute">${jobs.length ? `<p class="links"><a href="/api/album/download.zip?eventId=${encodeURIComponent(event.id)}">โหลดทั้งอัลบั้ม (.zip)</a></p>` : ""}${escapeHtml(event.studioCredit || "189 Wedding Studio")}${event.expiresAt ? ` · เก็บรูปถึง ${thaiDate(event.expiresAt)}` : ""}</footer>
 <script>document.querySelectorAll("nav button").forEach(function(b,i,all){b.onclick=function(){all.forEach(function(x){x.setAttribute("aria-pressed",String(x===b))});document.querySelectorAll(".grid a").forEach(function(a){a.hidden=Boolean(b.dataset.z)&&a.dataset.zone!==b.dataset.z})}})</script>`

@@ -1,6 +1,8 @@
 import QRCode from "qrcode";
 import type { CloudTemplate } from "./templates";
 
+// From source, because the website is built without building the shared package first.
+import { smoothSkin } from "../../../../packages/shared/src/skin";
 import { applyMatrix, toneMatrix, type CloudPhotoFilter, type CloudPhotoLab } from "./tone";
 
 export type { CloudPhotoFilter, CloudPhotoLab };
@@ -11,13 +13,14 @@ export const DEFAULT_CLOUD_LAB: CloudPhotoLab = {
   warmth: 0,
   saturation: 0,
   softGlow: 0,
+  skin: 0,
 };
 
 export const LAB_PRESETS: Array<{ id: string; label: string; lab: CloudPhotoLab }> = [
-  { id: "natural", label: "Natural", lab: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0 } },
-  { id: "korean", label: "Korean Glow", lab: { brightness: 8, contrast: -6, warmth: 4, saturation: -8, softGlow: 20 } },
-  { id: "bright", label: "Soft Bright", lab: { brightness: 12, contrast: 4, warmth: 2, saturation: 6, softGlow: 10 } },
-  { id: "film", label: "Film Warm", lab: { brightness: 4, contrast: -8, warmth: 16, saturation: -10, softGlow: 6 } },
+  { id: "natural", label: "Natural", lab: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0, skin: 0 } },
+  { id: "korean", label: "Korean Glow", lab: { brightness: 8, contrast: -6, warmth: 4, saturation: -8, softGlow: 14, skin: 50 } },
+  { id: "bright", label: "Soft Bright", lab: { brightness: 12, contrast: 4, warmth: 2, saturation: 6, softGlow: 10, skin: 20 } },
+  { id: "film", label: "Film Warm", lab: { brightness: 4, contrast: -8, warmth: 16, saturation: -10, softGlow: 6, skin: 0 } },
 ];
 
 export interface CloudBranding {
@@ -167,9 +170,10 @@ function drawSlotPhoto(
   photo.ctx.drawImage(img, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
 
   const matrix = toneMatrix(filter, lab);
-  if (matrix) {
+  if (matrix || lab.skin > 0) {
     const data = photo.ctx.getImageData(0, 0, width, height);
-    applyMatrix(data.data, matrix);
+    smoothSkin(data.data, width, height, lab.skin);
+    if (matrix) applyMatrix(data.data, matrix);
     photo.ctx.putImageData(data, 0, 0);
   }
 

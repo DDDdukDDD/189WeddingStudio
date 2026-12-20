@@ -2,7 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { bridgeEnabled, config } from "./config.js";
-import { getActiveEvent, getStudioSettings, getTotalPrintedSheetsRaw } from "./db.js";
+import {
+  getActiveEvent,
+  getStudioSettings,
+  getTotalPrintedSheetsRaw,
+  markRelay,
+  nextRelay,
+  queueRelay,
+} from "./db.js";
 import { getFtpStatus } from "./ftp-server.js";
 import { writePrintPdfFromJpegFile } from "./pdf.js";
 import { resolveEffectivePrinter, sendFileToPrinter } from "./printer.js";
@@ -129,41 +136,68 @@ async function pollPrintQueue(): Promise<void> {
   }
 }
 
-export async function relayPhotoToCloudBridge(params: {
-  filePath: string;
-  filename: string;
-  folder?: string;
-}): Promise<void> {
+/** Camera photos wait in the database, so a lost connection or a restart never drops one. */
+export function relayPhoto(photoId: string): void {
   if (!bridgeEnabled || !config.bridge.eventId) return;
-  try {
-    if (!fs.existsSync(params.filePath)) return;
-    const resized = await sharp(params.filePath)
-      .rotate()
-      .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 88, mozjpeg: true })
-      .toBuffer();
-    const thumb = await sharp(resized)
-      .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 80 })
-      .toBuffer();
+  queueRelay(photoId, config.bridge.eventId);
+  void sendRelays();
+}
 
-    const fd = new FormData();
-    fd.append("eventId", config.bridge.eventId);
-    fd.append("folder", params.folder || "");
-    fd.append("filename", params.filename);
-    fd.append("file", new Blob([new Uint8Array(resized)], { type: "image/jpeg" }), params.filename);
-    fd.append("thumb", new Blob([new Uint8Array(thumb)], { type: "image/jpeg" }), "thumb.jpg");
+/** The website says no to this photo, as opposed to being out of reach. */
+class Refused extends Error {}
 
-    const res = await fetch(`${config.bridge.url}/api/bridge/photos`, {
-      method: "POST",
-      headers: bridgeHeaders(),
-      body: fd,
+async function sendRelay(photo: NonNullable<ReturnType<typeof nextRelay>>): Promise<void> {
+  if (!fs.existsSync(photo.file_path)) throw new Refused("ไม่พบไฟล์รูปในเครื่อง");
+  const resized = await sharp(photo.file_path)
+    .rotate()
+    .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 88, mozjpeg: true })
+    .toBuffer()
+    .catch((err) => {
+      throw new Refused(err.message);
     });
-    if (!res.ok) throw new Error(`Photo relay HTTP ${res.status}`);
-    console.log(`[CloudBridge] Relayed camera photo -> ${params.filename}`);
-  } catch (err: any) {
-    bridgeLastError = err?.message || "Photo relay failed";
-    console.warn(`[CloudBridge] Photo relay skipped for ${params.filename}:`, bridgeLastError);
+  const thumb = await sharp(resized)
+    .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 80 })
+    .toBuffer();
+
+  const fd = new FormData();
+  fd.append("eventId", photo.relay_to);
+  // Lets the website recognise a photo it already has when the answer got lost on the way back.
+  fd.append("sourceId", photo.id);
+  fd.append("folder", photo.folder || "");
+  fd.append("filename", photo.filename);
+  fd.append("file", new Blob([new Uint8Array(resized)], { type: "image/jpeg" }), photo.filename);
+  fd.append("thumb", new Blob([new Uint8Array(thumb)], { type: "image/jpeg" }), "thumb.jpg");
+
+  const res = await fetch(`${config.bridge.url}/api/bridge/photos`, {
+    method: "POST",
+    headers: bridgeHeaders(),
+    body: fd,
+    signal: AbortSignal.timeout(90_000),
+  });
+  if ([400, 404, 413].includes(res.status)) throw new Refused(`Photo relay HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`Photo relay HTTP ${res.status}`);
+}
+
+let relaying = false;
+export async function sendRelays(): Promise<void> {
+  if (relaying || !bridgeEnabled) return;
+  relaying = true;
+  try {
+    for (let photo = nextRelay(); photo; photo = nextRelay()) {
+      try {
+        await sendRelay(photo);
+        markRelay(photo.id, "sent");
+      } catch (err: any) {
+        bridgeLastError = err?.message || "Photo relay failed";
+        console.warn(`[CloudBridge] ${photo.filename}: ${bridgeLastError}`);
+        if (err instanceof Refused) markRelay(photo.id, "failed");
+        else return; // Out of reach. The timer tries again.
+      }
+    }
+  } finally {
+    relaying = false;
   }
 }
 
@@ -181,4 +215,6 @@ export function startCloudBridge(): void {
   beat();
   setInterval(beat, 15_000);
   setInterval(() => void pollPrintQueue(), 4_000);
+  void sendRelays();
+  setInterval(() => void sendRelays(), 8_000);
 }

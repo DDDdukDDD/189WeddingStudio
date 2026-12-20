@@ -7,7 +7,7 @@ import type {
   SlotAdjustment,
   TemplateConfig,
 } from "@backdrop/shared";
-import { BrandingSvgOverlay, buildCombinedCssFilter } from "./LiveStripPreview";
+import { BrandingSvgOverlay, buildCombinedCssFilter, previewSrc } from "./LiveStripPreview";
 import { IconQr, IconX } from "./Icons";
 
 interface PrintPreviewModalProps {
@@ -129,7 +129,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 photo && (fallbackIds.has(photo.id) || !photo.rawUrl)
                   ? `${engineUrl}${photo.thumbUrl}`
                   : photo
-                  ? `${engineUrl}${photo.rawUrl}`
+                  ? previewSrc(engineUrl, photo, photoLab)
                   : "";
 
               return (

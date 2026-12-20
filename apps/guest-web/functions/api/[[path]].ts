@@ -4,6 +4,8 @@
 //   Phase 2: Hybrid Cloud Print & FTP Bridge (Heartbeat, Atomic Print Queue, Camera Photo Relay)
 //   Phase 3: Commercial Admin (Multi-Studio Profiles, R2 Quota Estimator, Retention Policy & Cleanup)
 
+import { expiryFor } from "../../src/lib/event-date";
+
 interface D1Result<T = any> {
   results?: T[];
   success?: boolean;
@@ -132,29 +134,37 @@ function r2Base(env: Env): string {
   return (env.R2_PUBLIC_URL || env.VITE_R2_PUBLIC_URL || "").replace(/\/+$/, "");
 }
 
-function addDaysIso(days: number): string | null {
-  if (!days || days <= 0) return null;
-  const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-  return d.toISOString();
+const MAX_FOLDERS = 16;
+
+// folders_json is a plain list, or { list, into } once new photos have been pointed at one part of the day.
+function readFolders(jsonStr: string | null | undefined): { list: string[]; into: string } {
+  try {
+    const raw = JSON.parse(jsonStr || "[]");
+    const list = (Array.isArray(raw) ? raw : raw?.list || [])
+      .map((x: unknown) => String(x).trim())
+      .filter(Boolean)
+      .slice(0, 20) as string[];
+    const into = Array.isArray(raw) ? "" : String(raw?.into || "");
+    return { list, into: list.includes(into) ? into : "" };
+  } catch {}
+  return { list: [], into: "" };
 }
 
-function safeFolders(jsonStr: string | null | undefined): string[] {
-  try {
-    const arr = JSON.parse(jsonStr || "[]");
-    if (Array.isArray(arr))
-      return arr
-        .map((x) => String(x).trim())
-        .filter(Boolean)
-        .slice(0, 20);
-  } catch {}
-  return [];
-}
+const writeFolders = (list: string[], into: string) => JSON.stringify(into ? { list, into } : list);
+
+const folderName = (value: unknown) => String(value ?? "").trim().slice(0, 40);
 
 // "static:/..." keys point at files shipped with the site; everything else is in the public bucket.
 function publicKeyUrl(key: string | null | undefined, pub: string): string | null {
   if (!key) return null;
   if (key.startsWith("static:")) return key.slice("static:".length);
   return pub ? `${pub}/${key}` : null;
+}
+
+/** Private files open through the API, for signed-in staff only. */
+function privateKeyUrl(key: string | null | undefined): string | null {
+  if (!key) return null;
+  return key.startsWith("static:") ? key.slice("static:".length) : `/api/media/${key}`;
 }
 
 function mapEvent(row: any, env: Env) {
@@ -167,7 +177,8 @@ function mapEvent(row: any, env: Env) {
     studioCredit: row.studio_credit || "189 Wedding Studio",
     themeAccent: /^#[0-9a-fA-F]{6}$/.test(row.theme_accent || "") ? row.theme_accent : "#9E7C44",
     templateId: row.template_id || "postcard-signature",
-    folders: safeFolders(row.folders_json),
+    folders: readFolders(row.folders_json).list,
+    activeFolder: readFolders(row.folders_json).into,
     showCustomText: Boolean(row.show_custom_text),
     title: row.title || row.name,
     subtitle: row.subtitle || row.date_text || "",
@@ -660,25 +671,28 @@ export async function onRequest(context: {
       if (method === "POST" && subPath === "/bridge/photos") {
         const form = await request.formData();
         const eventId = sanitizeId(String(form.get("eventId") || ""));
-        const folder = String(form.get("folder") || "")
-          .trim()
-          .slice(0, 60);
+        const fromLaptop = folderName(form.get("folder"));
+        const source = String(form.get("sourceId") || "").toLowerCase().replace(/[^a-f0-9]/g, "").slice(0, 12);
         const filename = String(form.get("filename") || "camera.jpg").slice(0, 120);
         const full = form.get("file");
         const thumb = form.get("thumb");
         if (!eventId || !(full instanceof File)) {
           return json({ error: "eventId and file required" }, 400);
         }
-        const evt = await env.DB.prepare(`SELECT id FROM events WHERE id = ?`)
+        const evt = await env.DB.prepare(`SELECT folders_json FROM events WHERE id = ?`)
           .bind(eventId)
-          .first();
+          .first<{ folders_json: string }>();
         if (!evt) return json({ error: "Event not found" }, 404);
         if (full.size > MAX_UPLOAD_BYTES) return json({ error: "File too large" }, 413);
         const fullBytes = new Uint8Array(await full.arrayBuffer());
         if (!isValidImageMagic(fullBytes, "image/jpeg")) {
           return json({ error: "Invalid JPEG" }, 400);
         }
-        const id = `ph-${randomHex(6)}`;
+        const id = `ph-${source.length === 12 ? source : randomHex(6)}`;
+        const known = await env.DB.prepare(`SELECT event_id FROM source_photos WHERE id = ?`)
+          .bind(id)
+          .first<{ event_id: string }>();
+        if (known) return known.event_id === eventId ? json({ ok: true, id }) : json({ error: "Photo id in use" }, 400);
         const fullKey = `private/events/${eventId}/${id}.jpg`;
         const thumbKey = `private/events/${eventId}/${id}_t.jpg`;
         await privateBucket(env).put(fullKey, fullBytes, {
@@ -692,6 +706,16 @@ export async function onRequest(context: {
           await privateBucket(env).put(thumbKey, fullBytes, {
             httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=86400" },
           });
+        }
+        // The laptop's choice wins; without one, the part of the day chosen on the website applies.
+        const parts = readFolders(evt.folders_json);
+        let folder = fromLaptop || parts.into;
+        if (folder && !parts.list.includes(folder)) {
+          if (parts.list.length < MAX_FOLDERS) {
+            await env.DB.prepare(`UPDATE events SET folders_json = ? WHERE id = ?`)
+              .bind(writeFolders([...parts.list, folder], parts.into), eventId)
+              .run();
+          } else folder = "";
         }
         await env.DB.prepare(
           `INSERT INTO source_photos (id, event_id, folder, r2_key, thumb_key, filename, size_bytes, origin, created_at)
@@ -741,7 +765,9 @@ export async function onRequest(context: {
       const res = await env.DB.prepare(
         `SELECT e.*,
            (SELECT COUNT(*) FROM source_photos p WHERE p.event_id = e.id) AS photo_count,
-           (SELECT COUNT(*) FROM strips s WHERE s.event_id = e.id AND s.deleted_at IS NULL) AS strip_count
+           (SELECT COUNT(*) FROM strips s WHERE s.event_id = e.id AND s.deleted_at IS NULL) AS strip_count,
+           (SELECT p.thumb_key FROM source_photos p WHERE p.event_id = e.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS last_thumb,
+           (SELECT s.strip_r2_key FROM strips s WHERE s.event_id = e.id AND s.deleted_at IS NULL ORDER BY s.created_at DESC, s.id DESC LIMIT 1) AS last_strip
          FROM events e
          WHERE e.studio_id = ?
          ORDER BY e.archived_at IS NOT NULL ASC, e.created_at DESC`,
@@ -752,6 +778,8 @@ export async function onRequest(context: {
         ...mapEvent(r, env),
         photoCount: Number(r.photo_count || 0),
         stripCount: Number(r.strip_count || 0),
+        photoUrl: privateKeyUrl(r.last_thumb),
+        cardUrl: publicKeyUrl(r.last_strip, r2Base(env)),
       }));
       return json({ events });
     }
@@ -778,12 +806,12 @@ export async function onRequest(context: {
       const templateId = sanitizeId(String(body.templateId || "postcard-signature"));
       const folders = Array.isArray(body.folders)
         ? body.folders
-            .map((f: any) => String(f).trim())
+            .map(folderName)
             .filter(Boolean)
-            .slice(0, 16)
-        : ["พิธีเช้า", "Backdrop", "ฉลองเย็น", "After-Party"];
+            .slice(0, MAX_FOLDERS)
+        : [];
       const retentionDays = Math.max(0, Math.min(3650, Number(body.retentionDays ?? 30)));
-      const expiresAt = addDaysIso(retentionDays);
+      const expiresAt = expiryFor(dateText, retentionDays);
       await env.DB.prepare(
         `INSERT INTO events (id, studio_id, name, date_text, studio_credit, theme_accent, template_id, folders_json, show_custom_text, title, subtitle, footer_text, watermark_enabled, pdpa_enabled, retention_days, expires_at, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -835,27 +863,27 @@ export async function onRequest(context: {
         body.retentionDays !== undefined
           ? Math.max(0, Math.min(3650, Number(body.retentionDays)))
           : Number(existing.retention_days ?? 30);
+      const dateText =
+        body.dateText !== undefined
+          ? String(body.dateText).trim().slice(0, 40)
+          : String(existing.date_text || "");
+      // Moving the wedding moves the deletion day with it.
+      const moved = dateText !== (existing.date_text || "") && !existing.archived_at;
       const expiresAt =
-        body.retentionDays !== undefined ? addDaysIso(retentionDays) : existing.expires_at;
-      const folders = Array.isArray(body.folders)
-        ? body.folders
-            .map((f: any) => String(f).trim())
-            .filter(Boolean)
-            .slice(0, 16)
-        : safeFolders(existing.folders_json);
+        body.retentionDays !== undefined || (moved && existing.expires_at)
+          ? expiryFor(dateText, retentionDays)
+          : existing.expires_at;
       await env.DB.prepare(
         `UPDATE events SET
            name = ?, date_text = ?, studio_credit = ?, theme_accent = ?,
-           template_id = ?, folders_json = ?, title = ?, subtitle = ?, footer_text = ?,
+           template_id = ?, title = ?, subtitle = ?, footer_text = ?,
            watermark_enabled = ?, pdpa_enabled = ?, retention_days = ?, expires_at = ?,
            archived_at = CASE WHEN ? THEN NULL ELSE archived_at END
          WHERE id = ? AND studio_id = ?`,
       )
         .bind(
           body.name !== undefined ? String(body.name).trim().slice(0, 100) : existing.name,
-          body.dateText !== undefined
-            ? String(body.dateText).trim().slice(0, 40)
-            : existing.date_text,
+          dateText,
           body.studioCredit !== undefined
             ? String(body.studioCredit).trim().slice(0, 80)
             : existing.studio_credit,
@@ -863,7 +891,6 @@ export async function onRequest(context: {
             ? String(body.themeAccent)
             : existing.theme_accent,
           body.templateId ? sanitizeId(String(body.templateId)) : existing.template_id,
-          JSON.stringify(folders),
           body.title !== undefined ? String(body.title).trim().slice(0, 80) : existing.title,
           body.subtitle !== undefined
             ? String(body.subtitle).trim().slice(0, 80)
@@ -948,6 +975,80 @@ export async function onRequest(context: {
       return json({ ok: true, coverUrl: publicKeyUrl(coverKey, r2Base(env)) });
     }
 
+    // -------- Parts of the day: added when needed, by anyone on the team --------
+    const sectionsMatch = subPath.match(/^\/events\/([^/]+)\/sections$/);
+    if (method === "POST" && sectionsMatch) {
+      const eventId = sanitizeId(sectionsMatch[1]);
+      const row = await env.DB.prepare(`SELECT folders_json FROM events WHERE id = ? AND studio_id = ?`)
+        .bind(eventId, session.studioId)
+        .first<{ folders_json: string }>();
+      if (!row) return json({ error: "ไม่พบงานนี้" }, 404);
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const action = String(body.action || "");
+      const name = folderName(body.name);
+      const to = folderName(body.to);
+      let { list, into } = readFolders(row.folders_json);
+
+      if ((action === "rename" || action === "remove") && session.role !== "owner") {
+        return json({ error: "เฉพาะเจ้าของที่เปลี่ยนชื่อหรือลบช่วงได้" }, 403);
+      }
+      const fresh = action === "add" ? name : action === "rename" ? to : "";
+      if (action === "add" || action === "rename") {
+        if (!fresh || fresh === "ทั้งหมด") return json({ error: "ใส่ชื่อช่วงก่อน" }, 400);
+        if (list.some((x) => x !== (action === "rename" ? name : "") && x.toLowerCase() === fresh.toLowerCase())) {
+          return json({ error: `มีช่วง “${fresh}” แล้ว` }, 409);
+        }
+      }
+      if (action !== "add" && name && !list.includes(name)) return json({ error: "ไม่พบช่วงนี้" }, 404);
+
+      if (action === "add") {
+        if (list.length >= MAX_FOLDERS) return json({ error: `แยกได้ไม่เกิน ${MAX_FOLDERS} ช่วง` }, 400);
+        list = [...list, name];
+        into = name;
+      } else if (action === "into") {
+        into = name;
+      } else if ((action === "rename" || action === "remove") && name) {
+        list = action === "rename" ? list.map((x) => (x === name ? to : x)) : list.filter((x) => x !== name);
+        if (into === name) into = to;
+      } else {
+        return json({ error: "คำสั่งไม่ถูกต้อง" }, 400);
+      }
+      await env.DB.prepare(`UPDATE events SET folders_json = ? WHERE id = ?`)
+        .bind(writeFolders(list, into), eventId)
+        .run();
+      if (action === "rename" || action === "remove") {
+        const next = action === "rename" ? to : "";
+        for (const table of ["source_photos", "strips"]) {
+          await env.DB.prepare(`UPDATE ${table} SET folder = ? WHERE event_id = ? AND folder = ?`)
+            .bind(next, eventId, name)
+            .run();
+        }
+        await syncAlbumToR2(env, eventId);
+      }
+      return json({ folders: list, activeFolder: into });
+    }
+
+    const movePhotosMatch = subPath.match(/^\/events\/([^/]+)\/photos\/move$/);
+    if (method === "POST" && movePhotosMatch) {
+      const eventId = sanitizeId(movePhotosMatch[1]);
+      const row = await env.DB.prepare(`SELECT folders_json FROM events WHERE id = ? AND studio_id = ?`)
+        .bind(eventId, session.studioId)
+        .first<{ folders_json: string }>();
+      if (!row) return json({ error: "ไม่พบงานนี้" }, 404);
+      const body = (await request.json().catch(() => ({}))) as { ids?: unknown; folder?: unknown };
+      const folder = folderName(body.folder);
+      if (folder && !readFolders(row.folders_json).list.includes(folder)) {
+        return json({ error: "ไม่พบช่วงนี้" }, 404);
+      }
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 5000);
+      const res = await env.DB.prepare(
+        `UPDATE source_photos SET folder = ? WHERE event_id = ? AND id IN (SELECT value FROM json_each(?))`,
+      )
+        .bind(folder, eventId, JSON.stringify(ids))
+        .run();
+      return json({ moved: res.meta?.changes ?? 0 });
+    }
+
     // -------- Source Photos --------
     const evtPhotosMatch = subPath.match(/^\/events\/([^/]+)\/photos$/);
     if (method === "GET" && evtPhotosMatch) {
@@ -955,15 +1056,18 @@ export async function onRequest(context: {
       if (!(await ownsEvent(eventId))) return json({ error: "ไม่พบงานนี้" }, 404);
       const folder = url.searchParams.get("folder") || "";
       const before = parseBefore(url.searchParams.get("before"));
-      const where = `event_id = ?${folder ? " AND folder = ?" : ""}`;
-      const args = folder ? [eventId, folder] : [eventId];
+      const find = (url.searchParams.get("q") || "").trim().slice(0, 80);
+      const oldest = url.searchParams.get("sort") === "old";
+      const where = `event_id = ?${folder ? " AND folder = ?" : ""}${find ? " AND instr(lower(filename), lower(?)) > 0" : ""}`;
+      const args = [eventId, ...(folder ? [folder] : []), ...(find ? [find] : [])];
+      const [past, way] = oldest ? [">", "ASC"] : ["<", "DESC"];
       const count = await env.DB.prepare(`SELECT COUNT(*) AS n FROM source_photos WHERE ${where}`)
         .bind(...args)
         .first<{ n: number }>();
       const res = await env.DB.prepare(
         `SELECT * FROM source_photos WHERE ${where}${
-          before ? " AND (created_at < ? OR (created_at = ? AND id < ?))" : ""
-        } ORDER BY created_at DESC, id DESC LIMIT ${PAGE_SIZE}`,
+          before ? ` AND (created_at ${past} ? OR (created_at = ? AND id ${past} ?))` : ""
+        } ORDER BY created_at ${way}, id ${way} LIMIT ${PAGE_SIZE}`,
       )
         .bind(...args, ...(before ? [before[0], before[0], before[1]] : []))
         .all<any>();
@@ -978,12 +1082,8 @@ export async function onRequest(context: {
         width: Number(r.width || 0),
         height: Number(r.height || 0),
         origin: r.origin || "cloud",
-        url: String(r.r2_key || "").startsWith("static:")
-          ? String(r.r2_key).slice("static:".length)
-          : `/api/media/${r.r2_key}`,
-        thumbUrl: String(r.thumb_key || "").startsWith("static:")
-          ? String(r.thumb_key).slice("static:".length)
-          : `/api/media/${r.thumb_key}`,
+        url: privateKeyUrl(r.r2_key),
+        thumbUrl: privateKeyUrl(r.thumb_key),
         createdAt: r.created_at,
       }));
       return json({
@@ -995,17 +1095,17 @@ export async function onRequest(context: {
 
     if (method === "POST" && evtPhotosMatch) {
       const eventId = sanitizeId(evtPhotosMatch[1]);
-      const evt = await env.DB.prepare(`SELECT id FROM events WHERE id = ? AND studio_id = ?`)
+      const evt = await env.DB.prepare(`SELECT folders_json FROM events WHERE id = ? AND studio_id = ?`)
         .bind(eventId, session.studioId)
-        .first();
+        .first<{ folders_json: string }>();
       if (!evt) return json({ error: "ไม่พบงานนี้" }, 404);
 
       const form = await request.formData();
       const file = form.get("file");
       const thumb = form.get("thumb");
-      const folder = String(form.get("folder") || "")
-        .trim()
-        .slice(0, 60);
+      // Another device may have renamed the part of the day a moment ago.
+      const asked = folderName(form.get("folder"));
+      const folder = readFolders(evt.folders_json).list.includes(asked) ? asked : "";
       const filename = String(
         form.get("filename") || (file instanceof File ? file.name : "photo.jpg"),
       ).slice(0, 120);
@@ -1160,9 +1260,8 @@ export async function onRequest(context: {
         ? rawUuid
         : `${randomHex(4)}-${randomHex(2)}`;
       const templateId = sanitizeId(String(form.get("templateId") || evt.templateId));
-      const folder = String(form.get("folder") || "")
-        .trim()
-        .slice(0, 60);
+      const asked = folderName(form.get("folder"));
+      const folder = evt.folders.includes(asked) ? asked : "";
       const filter = sanitizeId(String(form.get("filter") || "original"));
       const printNow = form.get("printNow") === "true" || form.get("printNow") === "1";
       const copies = Math.max(1, Math.min(10, Number(form.get("copies") || 1)));

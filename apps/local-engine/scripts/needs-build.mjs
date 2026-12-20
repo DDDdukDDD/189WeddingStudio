@@ -11,7 +11,7 @@ const sources = [
   "apps/operator-ui/src",
   "apps/operator-ui/index.html",
   "apps/operator-ui/tailwind.config.js",
-  "apps/guest-web/src/styles.css",
+  "apps/guest-web/src",
 ];
 
 const newest = (p) => {

@@ -12,19 +12,18 @@ import {
 } from "./api";
 import { EventsPane } from "./EventsPane";
 import { Login } from "./Login";
-import { PhotosPane } from "./PhotosPane";
+import { PhotosPane, type Look } from "./PhotosPane";
+import { prepSteps } from "./prep";
+import { PrepPane } from "./PrepPane";
 import { QrView, type Sent } from "./QrView";
+import { Rail, type RailItem } from "./Rail";
 import { SentPane } from "./SentPane";
+import { SettingsPane, type Health } from "./SettingsPane";
 
 export function StudioPage() {
   const [role, setRole] = useState<Role | null | undefined>(undefined);
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem("189_theme");
-    return saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-  });
-
   useEffect(() => {
-    document.title = "189 Studio";
+    document.title = "189 Wedding Studio";
     api("/auth/me")
       .then((d) => setRole(d.authenticated ? d.role : null))
       .catch(() => setRole(null));
@@ -33,20 +32,11 @@ export function StudioPage() {
     return () => window.removeEventListener(SIGNED_OUT, out);
   }, []);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-  }, [dark]);
-
   if (role === undefined) return null;
   if (!role) return <Login onDone={setRole} />;
   return (
     <Workspace
       role={role}
-      dark={dark}
-      onTheme={() => {
-        localStorage.setItem("189_theme", dark ? "light" : "dark");
-        setDark(!dark);
-      }}
       onSignOut={() =>
         void api("/auth/logout", "POST")
           .catch(() => {})
@@ -56,12 +46,10 @@ export function StudioPage() {
   );
 }
 
-type Tab = "photos" | "sent" | "events";
+type Tab = "photos" | "sent" | "events" | "prep" | "settings";
 
 function Workspace(props: {
   role: Role;
-  dark: boolean;
-  onTheme: () => void;
   onSignOut: () => void;
 }) {
   const { role } = props;
@@ -69,10 +57,20 @@ function Workspace(props: {
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
   const [eventId, setEventId] = useState(() => localStorage.getItem("189_event") || "");
   const [zone, setZone] = useState("");
+  const [look, setLook] = useState<Look>({ q: "", oldest: false });
+  const [find, setFind] = useState("");
+  useEffect(() => {
+    const t = window.setTimeout(() => setFind(look.q.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [look.q]);
   const [printer, setPrinter] = useState<Printer>({ online: false, state: null });
   const [jobs, setJobs] = useState<PrintJob[]>([]);
   const [sent, setSent] = useState<Sent | null>(null);
   const [toast, setToast] = useState("");
+  const [health, setHealth] = useState<Health | null>(null);
+  useEffect(() => {
+    if (role === "owner") api("/health").then(setHealth).catch(() => {});
+  }, [role]);
 
   const notify = useCallback((msg: string) => setToast(msg), []);
   useEffect(() => {
@@ -83,19 +81,22 @@ function Workspace(props: {
 
   const open = (events || []).filter((e) => !e.archivedAt);
   const event = open.find((e) => e.id === eventId) || open[0] || null;
+  const query = new URLSearchParams({
+    ...(zone && { folder: zone }),
+    ...(find && { q: find }),
+    ...(look.oldest && { sort: "old" }),
+  }).toString();
   const photos = useLiveList<Photo>(
-    event
-      ? `/events/${event.id}/photos${zone ? `?folder=${encodeURIComponent(zone)}` : ""}`
-      : null,
+    event ? `/events/${event.id}/photos${query ? `?${query}` : ""}` : null,
     "photos"
   );
   const strips = useLiveList<Strip>(event ? `/events/${event.id}/strips` : null, "strips");
 
-  const loadEvents = useCallback(async () => {
+  const loadEvents = useCallback(async (quiet = false) => {
     try {
       setEvents((await api("/events")).events);
     } catch (err) {
-      notify((err as Error).message);
+      if (!quiet) notify((err as Error).message);
       setEvents((old) => old ?? []);
     }
   }, [notify]);
@@ -117,74 +118,100 @@ function Workspace(props: {
       () => document.visibilityState === "visible" && void loadPrints(),
       8000
     );
-    return () => window.clearInterval(timer);
+    // Parts of the day added on another device show up here too.
+    const slow = window.setInterval(
+      () => document.visibilityState === "visible" && void loadEvents(true),
+      30000
+    );
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(slow);
+    };
   }, [loadEvents, loadPrints]);
+
+  // The part being viewed may be renamed or removed on another device.
+  const gone = Boolean(zone && event && !event.folders.includes(zone));
+  useEffect(() => {
+    if (gone) setZone("");
+  }, [gone]);
 
   const choose = (id: string) => {
     localStorage.setItem("189_event", id);
     setEventId(id);
     setZone("");
+    setLook({ q: "", oldest: false });
     setSent(null);
   };
 
   if (!events) return null;
   const attention = jobs.filter((j) => j.status === "failed" || j.status === "check").length;
-  const view: Tab = !event && role === "owner" ? "events" : tab;
+  const view: Tab = !event && role === "owner" && tab !== "settings" && tab !== "prep" ? "events" : tab;
   const go = (t: Tab) => {
     setTab(t);
     setSent(null);
     // Counts and expiry dates may have moved while this screen was open.
-    if (t === "events") void loadEvents();
+    if (t === "events" || t === "prep") void loadEvents();
   };
-  const tabs: Array<[Tab, string]> = [
-    ["photos", "รูป"],
-    [
-      "sent",
-      `ส่งแล้ว${strips.total ? ` ${strips.total}` : ""}${attention ? ` · ตรวจพิมพ์ ${attention}` : ""}`,
-    ],
+  const menu: RailItem[] = [
+    { id: "photos", icon: "studio", label: "Studio" },
+    {
+      id: "sent",
+      icon: "sent",
+      label: `ส่งแล้ว${strips.total ? ` ${strips.total}` : ""}`,
+      alert: attention ? `ตรวจพิมพ์ ${attention}` : undefined,
+    },
   ];
-  if (role === "owner") tabs.push(["events", "งาน"]);
+  if (role === "owner") {
+    menu.push({ id: "events", icon: "events", label: "งาน" });
+    menu.push({ id: "prep", icon: "prep", label: "เตรียมงาน" });
+  }
+  menu.push({
+    id: "settings",
+    icon: "settings",
+    label: "ตั้งค่า",
+    alert: health?.privateBucketBound === false ? "รูปไม่ส่วนตัว" : undefined,
+  });
+
+  const loadDemo = async () => {
+    const d = await api("/admin/seed-demo", "POST");
+    await loadEvents();
+    choose(d.eventId);
+    setTab("photos");
+  };
+
+  const albumLink = `${window.location.origin}/album/${event?.id}`;
+  const copyAlbum = () =>
+    navigator.clipboard.writeText(albumLink).then(
+      () => notify("คัดลอกลิงก์อัลบั้มแล้ว"),
+      () => notify(albumLink)
+    );
+
+  const head = (
+    <>
+      <select
+        id="event"
+        className="which"
+        aria-label="งานที่กำลังทำ"
+        value={event?.id}
+        onChange={(e) => choose(e.target.value)}
+      >
+        {open.map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.name}
+          </option>
+        ))}
+      </select>
+      {photos.offline && (
+        <span className="bad small" role="status">
+          ออฟไลน์ กำลังต่อใหม่
+        </span>
+      )}
+    </>
+  );
 
   return (
     <div className="page team">
-      <header>
-        {open.length > 0 ? (
-          <select
-            id="event"
-            className="which"
-            aria-label="งานที่กำลังทำ"
-            value={event?.id}
-            onChange={(e) => choose(e.target.value)}
-          >
-            {open.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <div className="serif which">189 Studio</div>
-        )}
-        {photos.offline && (
-          <span className="bad small" role="status">
-            ออฟไลน์ กำลังต่อใหม่
-          </span>
-        )}
-        <nav className="opts" aria-label="หน้าหลัก">
-          {tabs.map(([id, label]) => (
-            <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
-              {label}
-            </button>
-          ))}
-        </nav>
-        <button className="small mute" onClick={props.onTheme}>
-          {props.dark ? "จอสว่าง" : "จอมืด"}
-        </button>
-        <button className="small mute" onClick={props.onSignOut}>
-          ออก
-        </button>
-      </header>
-
+      <Rail items={menu} current={view} onGo={(id) => go(id as Tab)} />
       {sent && event && (
         <QrView
           sent={sent}
@@ -198,11 +225,14 @@ function Workspace(props: {
         <div style={{ display: sent ? "none" : "contents" }}>
           <PhotosPane
             key={event.id}
+            head={head}
             event={event}
             role={role}
             photos={photos}
             zone={zone}
             onZone={setZone}
+            look={look}
+            onLook={setLook}
             printer={printer}
             notify={notify}
             onSent={(s) => {
@@ -225,6 +255,7 @@ function Workspace(props: {
       )}
       {view === "sent" && !sent && (
         <SentPane
+          head={event && head}
           strips={strips}
           jobs={jobs}
           printer={printer}
@@ -241,7 +272,38 @@ function Workspace(props: {
             choose(id);
             setTab("photos");
           }}
+          onDemo={loadDemo}
           onChanged={loadEvents}
+          notify={notify}
+        />
+      )}
+      {view === "prep" && event && (
+        <PrepPane
+          eventId={event.id}
+          eventName={event.name}
+          groups={prepSteps(
+            event,
+            { isPrivate: health?.privateBucketBound !== false, printer, albumLink },
+            go,
+            () => void copyAlbum()
+          )}
+        />
+      )}
+      {view === "prep" && !event && (
+        <div className="message" style={{ minHeight: 0 }}>
+          <h2>สร้างงานแรกก่อน</h2>
+          <button className="go fit" onClick={() => go("events")}>
+            ไปหน้างาน
+          </button>
+        </div>
+      )}
+      {view === "settings" && (
+        <SettingsPane
+          role={role}
+          health={health}
+          eventId={event?.id}
+          onDemo={loadDemo}
+          onSignOut={props.onSignOut}
           notify={notify}
         />
       )}

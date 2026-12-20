@@ -7,6 +7,9 @@ import { config } from "./config.js";
 import { getActiveEvent, getEventDhashes, insertRawPhoto } from "./db.js";
 import { analyzeBufferQuality } from "./pic-guard.js";
 
+/** Photos added by hand know which part of the day they belong to; camera photos use the event's choice. */
+export const chosenFolder = new Map<string, string>();
+
 const IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
 
 export function startWatchFolder(onNewPhoto: (photo: RawPhotoRecord) => void): {
@@ -51,6 +54,8 @@ export function startWatchFolder(onNewPhoto: (photo: RawPhotoRecord) => void): {
         .toFile(thumbPath);
 
       const activeEvent = getActiveEvent();
+      const chosen = chosenFolder.get(filename);
+      chosenFolder.delete(filename);
       let guard: Awaited<ReturnType<typeof analyzeBufferQuality>> | null = null;
       try {
         guard = await analyzeBufferQuality(workBuf, getEventDhashes(activeEvent.id));
@@ -64,7 +69,10 @@ export function startWatchFolder(onNewPhoto: (photo: RawPhotoRecord) => void): {
         filePath,
         thumbFile,
         capturedAt: new Date().toISOString(),
-        folder: activeEvent.activeFolder || "",
+        folder:
+          chosen !== undefined && (!chosen || activeEvent.folders.includes(chosen))
+            ? chosen
+            : activeEvent.activeFolder || "",
         qualityScore: guard?.qualityScore ?? null,
         qualityFlags: guard?.qualityFlags ?? [],
         sharpness: guard?.sharpness ?? null,

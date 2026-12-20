@@ -14,9 +14,9 @@
   --text-subtle: var(--mute);
   --accent: var(--acc);
   --accent-soft: var(--wall);
-  --ink-btn: var(--ink);
-  --ink-btn-hover: var(--ink);
-  --ink-btn-text: var(--bg);
+  --ink-btn: var(--btn);
+  --ink-btn-hover: var(--btn);
+  --ink-btn-text: var(--btn-ink);
 }
 
 .shadow-card { box-shadow: none; }

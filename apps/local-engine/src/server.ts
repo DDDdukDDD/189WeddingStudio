@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import sharp from "sharp";
@@ -28,6 +29,8 @@ import {
 import {
   archivePrintJob,
   checkpointDb,
+  changeSections,
+  movePhotos,
   createEvent,
   getActiveEvent,
   getAlbumAnalytics,
@@ -43,6 +46,7 @@ import {
   getRawPhotoFilePathById,
   getRawPhotosByIds,
   getStudioSettings,
+  getSyncProgress,
   getTotalPrintedSheetsRaw,
   incrementJobMetric,
   initDb,
@@ -53,6 +57,7 @@ import {
   listReferencedMediaSets,
   recoverPrintJobs,
   resetFailedUploads,
+  retryFailedRelays,
   resetSessionTables,
   setEventMediaFile,
   setRawPhotoFolder,
@@ -63,8 +68,8 @@ import {
   updateStudioSettings,
 } from "./db.js";
 import { analyzePhotoQuality } from "./pic-guard.js";
-import { startWatchFolder } from "./watcher.js";
-import { composeStripJob } from "./composer.js";
+import { chosenFolder, startWatchFolder } from "./watcher.js";
+import { composeStripJob, skinPreview } from "./composer.js";
 import {
   listSystemPrinters,
   PrintQueue,
@@ -72,7 +77,7 @@ import {
   runCalibrationTestPrint,
 } from "./printer.js";
 import { startCloudSyncWorker, syncCloudAlbumSnapshot, triggerImmediateSync } from "./uploader.js";
-import { getCloudBridgeStatus, relayPhotoToCloudBridge, startCloudBridge } from "./cloud-bridge.js";
+import { getCloudBridgeStatus, relayPhoto, sendRelays, startCloudBridge } from "./cloud-bridge.js";
 import { configureFtpServer, getFtpStatus } from "./ftp-server.js";
 import { deleteLutById, listLuts, saveLutFile } from "./lut.js";
 import { buildZipBuffer } from "./zip.js";
@@ -175,6 +180,7 @@ function buildHealthPayload(): HealthStatus {
     cloudEnabled,
     pendingUploads: counts.pendingUploads,
     failedUploads: counts.failedUploads,
+    ...getSyncProgress(activeEvent.id),
     pendingPrints: counts.pendingPrints,
     awaitingApprovalCount: counts.awaitingApproval,
     totalPrintedSheets: paper.used,
@@ -193,6 +199,12 @@ function buildHealthPayload(): HealthStatus {
     ...getCloudBridgeStatus(),
   };
 }
+
+// The manual must open at a venue without internet, pictures included.
+app.use(
+  "/manual",
+  express.static(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../guest-web/public/manual"))
+);
 
 // Static media routes (UUID filenames are immutable -> aggressive browser caching)
 app.use(
@@ -260,6 +272,14 @@ app.get("/media/raw/:id", async (req, res) => {
           .jpeg({ quality: 84, mozjpeg: true })
           .toFile(previewPath);
       }
+      const skin = Math.min(100, Math.round(Number(req.query.skin) / 10) * 10) || 0;
+      if (skin > 0) {
+        const smoothPath = path.join(config.dataDir, "previews", `${safeId}_s${skin}.jpg`);
+        if (!fs.existsSync(smoothPath)) await skinPreview(previewPath, skin, smoothPath);
+        res.setHeader("Cache-Control", "public, max-age=604800, immutable");
+        res.sendFile(smoothPath);
+        return;
+      }
       res.setHeader("Cache-Control", "public, max-age=604800, immutable");
       res.sendFile(previewPath);
       return;
@@ -277,11 +297,7 @@ const printQueue = new PrintQueue((jobId, _status) => {
 
 const watcher = startWatchFolder((photo) => {
   io.emit("photo:new", photo);
-  void relayPhotoToCloudBridge({
-    filePath: photo.filePath,
-    filename: photo.filename,
-    folder: getActiveEvent().activeFolder || "",
-  });
+  relayPhoto(photo.id);
 });
 
 startCloudSyncWorker((jobId, _status) => {
@@ -424,6 +440,36 @@ app.put("/api/events/:id", requireRole(["operator"]), (req, res) => {
   if (!updated) return res.status(404).json({ error: "Event not found" });
   io.emit("event:changed", updated);
   res.json(updated);
+});
+
+// Anyone preparing photos may add a part of the day; renaming and removing stay with the main desk.
+app.post(
+  "/api/events/:id/sections",
+  (req, res, next) =>
+    requireRole(
+      ["add", "into"].includes(req.body?.action) ? ["operator", "cowork"] : ["operator"]
+    )(req, res, next),
+  (req, res) => {
+    try {
+      const updated = changeSections(req.params.id, req.body || {});
+      if (!updated) return res.status(404).json({ error: "Event not found" });
+      io.emit("event:changed", updated);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ error: err.message });
+    }
+  }
+);
+
+app.post("/api/events/:id/move-photos", requireRole(["operator", "cowork"]), (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const moved = movePhotos(req.params.id, ids, String(req.body?.folder || "").trim());
+    io.emit("event:changed", getEventById(req.params.id));
+    res.json({ moved });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 app.post("/api/events/:id/activate", requireRole(["operator"]), (req, res) => {
@@ -790,7 +836,11 @@ app.post("/api/printers/test", requireRole(["operator"]), async (_req, res) => {
 
 app.post("/api/photos/upload", requireRole(["operator", "cowork"]), async (req, res) => {
   try {
-    const { filename, dataUrl } = req.body as { filename?: string; dataUrl?: string };
+    const { filename, dataUrl, folder } = req.body as {
+      filename?: string;
+      dataUrl?: string;
+      folder?: string;
+    };
     if (!filename || !dataUrl) {
       return res.status(400).json({ error: "filename and dataUrl required" });
     }
@@ -807,6 +857,7 @@ app.post("/api/photos/upload", requireRole(["operator", "cowork"]), async (req, 
     const outName = `${Date.now()}_${baseClean || "photo"}.${ext}`;
     const destPath = path.join(config.watchDir, outName);
     const buf = Buffer.from(match[2], "base64");
+    if (typeof folder === "string") chosenFolder.set(outName, folder);
     await fs.promises.writeFile(destPath, buf);
     res.status(201).json({ ok: true, filename: outName });
   } catch (err: any) {
@@ -877,7 +928,7 @@ app.post("/api/system/cleanup", requireRole(["operator"]), (_req, res) => {
       refs.thumbFiles.has(n)
     );
     const removedPreviews = cleanDir(path.join(config.dataDir, "previews"), (n) =>
-      refs.photoIds.has(n.replace(/\.jpg$/i, ""))
+      refs.photoIds.has(n.replace(/(_s\d+)?\.jpg$/i, ""))
     );
     const removedStrips = cleanDir(path.join(config.dataDir, "strips"), (n) =>
       refs.stripFiles.has(n)
@@ -1022,7 +1073,7 @@ app.post("/api/jobs/compose", requireRole(["operator", "cowork"]), async (req, r
     const digitalLogoPath = logoFilename
       ? path.join(config.dataDir, "events", path.basename(logoFilename))
       : null;
-    const primaryFolder = photos[0]?.folder || activeEvent.activeFolder || "";
+    const primaryFolder = photos[0]?.folder || "";
 
     const { printFilePath, printPdfPath, stripFilePath } = await composeStripJob({
       uuid,
@@ -1147,8 +1198,10 @@ app.delete("/api/jobs/:id", requireRole(["operator"]), (req, res) => {
 
 app.post("/api/sync/retry", requireRole(["operator"]), (_req, res) => {
   const resetCount = resetFailedUploads();
+  const resent = retryFailedRelays();
   if (cloudEnabled) triggerImmediateSync();
-  res.json({ ok: true, resetCount, cloudEnabled });
+  void sendRelays();
+  res.json({ ok: true, resetCount: resetCount + resent, cloudEnabled: cloudEnabled || resent > 0 });
 });
 
 app.post("/api/sync/album", requireRole(["operator"]), async (req, res) => {

@@ -2,12 +2,16 @@ import { lazy, Suspense } from "react";
 import { CloudAlbum } from "./CloudAlbum";
 import { GuestPhoto } from "./GuestPhoto";
 import { Home } from "./Home";
+import { applyTheme, readTheme } from "./lib/theme";
 
 // Guests download only the guest pages; the team tools load on their own routes.
 const StudioPage = lazy(() => import("./studio/StudioPage").then((m) => ({ default: m.StudioPage })));
 const ManualPage = lazy(() => import("./ManualPage").then((m) => ({ default: m.ManualPage })));
 
 const R2_PUBLIC_URL = (import.meta.env.VITE_R2_PUBLIC_URL || "").replace(/\/+$/, "");
+
+// Team screens use the colours chosen on this device; guest pages follow the event's own colour.
+if (/^\/(studio|admin|manual|guide)(\/|$)/.test(window.location.pathname)) applyTheme(readTheme());
 
 export default function App() {
   const path = window.location.pathname;

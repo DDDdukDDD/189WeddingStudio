@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { expiryFor, parseEventDate } from "../lib/event-date";
 import { thaiDate } from "../lib/guest";
 import { CLOUD_TEMPLATES } from "../lib/templates";
 import { api, type StudioEvent } from "./api";
@@ -17,17 +18,18 @@ export function EventForm({
   event,
   onClose,
   onSaved,
+  onDelete,
 }: {
   event: StudioEvent | null;
   onClose: () => void;
   onSaved: (id: string, isNew: boolean) => Promise<void>;
+  onDelete?: () => void;
 }) {
   const [f, setF] = useState({
     name: event?.name || "",
     dateText: event?.dateText || "",
     footerText: event?.footerText ?? "ขอบคุณที่มาร่วมงานของเราสองคน",
     studioCredit: event?.studioCredit || "189 Wedding Studio",
-    zones: (event?.folders || ["พิธีเช้า", "Backdrop", "ฉลองเย็น", "After-Party"]).join(", "),
     templateId: event?.templateId || "postcard-signature",
     themeAccent: (event?.themeAccent || ACCENTS[0]).toLowerCase(),
     watermarkEnabled: event?.watermarkEnabled ?? true,
@@ -37,7 +39,7 @@ export function EventForm({
   const [busy, setBusy] = useState(false);
 
   const text = (
-    key: "name" | "dateText" | "footerText" | "studioCredit" | "zones",
+    key: "name" | "dateText" | "footerText" | "studioCredit",
     max: number
   ) => ({
     id: `event-${key}`,
@@ -46,15 +48,21 @@ export function EventForm({
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [key]: e.target.value }),
   });
 
+  // The same rule the server applies, so the date shown is the date that will be saved.
+  const moved = event && !event.archivedAt && event.expiresAt && f.dateText.trim() !== event.dateText;
+  const expires =
+    f.keep !== ""
+      ? expiryFor(f.dateText, Number(f.keep))
+      : moved
+      ? expiryFor(f.dateText, event.retentionDays)
+      : event?.expiresAt;
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const { zones, keep, ...rest } = f;
-    const body: Record<string, unknown> = {
-      ...rest,
-      folders: zones.split(",").map((z) => z.trim()).filter(Boolean),
-    };
+    const { keep, ...rest } = f;
+    const body: Record<string, unknown> = { ...rest };
     // Card text follows the event unless it was customised separately.
     if (!event || event.title === event.name) body.title = f.name;
     if (!event || event.subtitle === event.dateText) body.subtitle = f.dateText;
@@ -96,19 +104,21 @@ export function EventForm({
               )}
               {KEEP.map(([days, label]) => (
                 <option key={days} value={days}>
-                  {event && days ? `${label} นับจากวันนี้` : label}
+                  {days ? `${label}หลังวันงาน` : label}
                 </option>
               ))}
             </select>
           </label>
         </div>
-        {f.keep !== "0" && (f.keep !== "" || event?.expiresAt) && (
-          <p className="small mute">เมื่อครบกำหนด ระบบลบรูปและอัลบั้มให้เอง กู้คืนไม่ได้</p>
+        {expires && (
+          <p className="small mute">
+            ระบบจะลบรูปและอัลบั้มวันที่ {thaiDate(expires)} กู้คืนไม่ได้
+            {f.dateText.trim() && parseEventDate(f.dateText) === null && (
+              <span className="bad"> อ่านวันที่ไม่ออก จึงนับจากวันนี้ ลองพิมพ์แบบ 20 ธันวาคม 2026</span>
+            )}
+            {!f.dateText.trim() && " ใส่วันที่งานเพื่อให้นับจากวันงาน"}
+          </p>
         )}
-        <label className="field">
-          ช่วงของงาน คั่นด้วยจุลภาค
-          <input {...text("zones", 300)} />
-        </label>
         <label className="field">
           ข้อความขอบคุณบนการ์ด
           <input {...text("footerText", 100)} />
@@ -165,6 +175,11 @@ export function EventForm({
         <button className="go" disabled={busy || !f.name.trim()}>
           {busy ? "กำลังบันทึก" : event ? "บันทึก" : "สร้างงาน"}
         </button>
+        {onDelete && (
+          <button type="button" className="txt bad" style={{ justifySelf: "center" }} onClick={onDelete}>
+            ลบงานนี้
+          </button>
+        )}
       </form>
     </Dialog>
   );

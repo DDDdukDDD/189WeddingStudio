@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Split } from "../Split";
 import { api, type Role } from "./api";
 
 export function Login({ onDone }: { onDone: (role: Role) => void }) {
@@ -31,8 +32,8 @@ export function Login({ onDone }: { onDone: (role: Role) => void }) {
   };
 
   return (
-    <main className="page message">
-      <h1>189 Studio</h1>
+    <Split>
+      <h1>189<br />Wedding Studio</h1>
       {setup && <p className="bad">{setup}</p>}
       <form onSubmit={signIn}>
         <label className="field">
@@ -52,6 +53,6 @@ export function Login({ onDone }: { onDone: (role: Role) => void }) {
         </button>
       </form>
       <p className="small mute"><a href="/manual">คู่มือ</a></p>
-    </main>
+    </Split>
   );
 }

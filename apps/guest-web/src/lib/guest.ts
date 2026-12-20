@@ -14,8 +14,19 @@ export const isPast = (iso?: string | null) => Boolean(iso) && new Date(iso!).ge
 export const thaiDate = (iso: string) =>
   new Date(iso).toLocaleDateString("th-TH-u-ca-gregory", { day: "numeric", month: "long", year: "numeric" });
 
+const CREAM = [255, 250, 240];
+const mix = (hex: string, other: number[], share: number) =>
+  "#" +
+  [1, 3, 5]
+    .map((i, c) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - share) + other[c] * share))
+    .map((n) => n.toString(16).padStart(2, "0"))
+    .join("");
+
+/** Guest pages take their paper, button and highlight from the colour chosen for the event. */
 export const accentStyle = (hex?: string) =>
-  (hex && /^#[0-9a-fA-F]{6}$/.test(hex) ? { "--acc": hex } : {}) as React.CSSProperties;
+  (hex && /^#[0-9a-fA-F]{6}$/.test(hex)
+    ? { "--acc": hex, "--btn": mix(hex, [0, 0, 0], 0.16), "--btn-ink": "#fff", "--bg": mix(hex, CREAM, 0.94), "--wall": mix(hex, CREAM, 0.84) }
+    : {}) as React.CSSProperties;
 
 /** Which couple a photo belongs to. "closed" means its keeping period is over. */
 export async function loadPhotoLook(r2: string, uuid: string): Promise<EventLook | "closed" | null> {

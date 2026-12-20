@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { Split } from "./Split";
 
 export function Home({ fromAlbum = false, title, note }: { fromAlbum?: boolean; title?: string; note?: string }) {
   const [code, setCode] = useState("");
   const clean = code.trim().replace(/^#/, "").replace(/[^a-zA-Z0-9-]/g, "");
   return (
-    <main className="page message">
+    <Split>
       <h1>{title || (fromAlbum ? "เปิดอัลบั้มจากการ์ดของคุณ" : "รับรูปของคุณ")}</h1>
       <p className="mute">
         {note ||
@@ -24,7 +25,7 @@ export function Home({ fromAlbum = false, title, note }: { fromAlbum?: boolean; 
         </label>
         <button className="go" disabled={!clean}>เปิดรูป</button>
       </form>
-      <p className="small mute">189 Wedding Studio · <a href="/studio">สำหรับทีมงาน</a></p>
-    </main>
+      <p className="small mute">189 Wedding Studio · <a href="/studio">ทีมงาน</a></p>
+    </Split>
   );
 }

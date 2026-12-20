@@ -4,6 +4,7 @@ import sharp from "sharp";
 import QRCode from "qrcode";
 import {
   DEFAULT_PHOTO_LAB,
+  smoothSkin,
   type EventBranding,
   type PhotoFilter,
   type PhotoLabSettings,
@@ -125,6 +126,20 @@ async function applyPhotoLab(buf: Buffer, lab: PhotoLabSettings, filter: PhotoFi
   return out;
 }
 
+async function evenSkin(pipe: sharp.Sharp, amount: number): Promise<sharp.Sharp> {
+  if (!(amount > 0)) return pipe;
+  const { data, info } = await pipe.removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  smoothSkin(data, info.width, info.height, amount, 3);
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } }).png({
+    compressionLevel: 1,
+  });
+}
+
+/** What the card will look like before tones: the live preview asks for this while the slider moves. */
+export async function skinPreview(previewPath: string, amount: number, outPath: string): Promise<void> {
+  await (await evenSkin(sharp(previewPath), amount)).jpeg({ quality: 84 }).toFile(outPath);
+}
+
 async function renderSlotPhoto(params: {
   srcPath: string;
   width: number;
@@ -158,6 +173,7 @@ async function renderSlotPhoto(params: {
       position: "centre",
       background: parseHexColor(matteBg),
     });
+    base = await evenSkin(base, photoLab.skin);
     let filtered = await applyPhotoFilter(base, filter).toBuffer();
     if (lutId) {
       const lut = loadLutById(lutId);
@@ -187,6 +203,7 @@ async function renderSlotPhoto(params: {
     base = sharp(resizedBuf).extract({ left, top, width, height });
   }
 
+  base = await evenSkin(base, photoLab.skin);
   let filtered = await applyPhotoFilter(base, filter).toBuffer();
   if (lutId) {
     const lut = loadLutById(lutId);

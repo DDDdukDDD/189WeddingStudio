@@ -1,19 +1,22 @@
 /* Only what the on-site screen needs beyond the shared stylesheet in guest-web. */
-.team.onsite { grid-template-rows: auto auto minmax(0, 1fr); }
+.stage { min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.stage > header { display: flex; align-items: center; gap: 0 24px; padding: 6px 22px; border-bottom: 1px solid var(--line); }
+.stage > header > .which { margin-right: auto; }
+.team.solo { grid-template-columns: minmax(0, 1fr); }
 .onsite button.which { text-align: left; white-space: nowrap; overflow: hidden; }
 .note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; padding: 4px 24px; background: var(--wall); }
 .note p { padding: 8px 0; }
-.live { --h: calc(100dvh - 400px); position: relative; width: min(100%, calc(var(--h) * var(--ratio))); margin-inline: auto; }
-.onsite .make .sheet { display: block; flex: none; }
-.onsite .make { justify-content: center; }
+.onsite .make .sheet { container-type: size; }
+.live { position: relative; width: min(100cqw - 32px, calc((100cqh - 32px) * var(--ratio))); margin: auto; }
+.zoom { position: absolute; top: 4px; right: 4px; width: 44px; display: grid; place-items: center; background: var(--bg); }
+.panel.slot { grid-row: span 2; }
+.panel.slot .body { height: auto; }
 .onsite .shots i.flag { left: auto; right: 0; background: var(--bg); color: var(--bad); }
 .onsite .shots i.used { background: var(--bg); color: var(--ink); }
 .onsite .shots button.off img { opacity: 0.35; }
 .onsite .shots .tile { position: relative; }
 .onsite .shots .tile > button:first-child { width: 100%; display: block; }
 .onsite .shots .more { position: absolute; top: 0; right: 0; width: 44px; display: grid; place-items: center; background: none; aspect-ratio: auto; color: #fff; filter: drop-shadow(0 0 3px #000); }
-.find { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; padding-bottom: 8px; }
-.find input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); background: var(--bg); width: 190px; }
 .short { display: none; }
 .drop { outline: 3px solid var(--acc); outline-offset: -3px; }
 .list .thumb { width: 64px; background: var(--wall); flex: none; }
@@ -24,14 +27,13 @@
 .over { position: fixed; inset: 0; z-index: 50; display: grid; background: var(--wall); }
 .over .qrview svg { background: #fff; width: min(300px, 70vw); height: auto; padding: 14px; box-sizing: content-box; }
 
-@media (max-width: 1023px), (orientation: portrait) {
-  .live { --h: 34dvh; }
-  .onsite .make { max-height: 62dvh; overflow-y: auto; justify-content: flex-start; }
-  .onsite .make .sheet { flex: 0 0 34%; height: auto; align-self: flex-start; }
-}
 @media (max-width: 640px) {
-  .onsite .make .sheet { flex-basis: 32%; }
-  .note { padding: 4px 16px; }
+  .stage > header { padding: 2px 12px; gap: 0 14px; }
+  .make .panel.slot { grid-column: 1 / -1; }
+  .note { padding: 0 12px; font-size: 14px; }
+  .note, .note .links { flex-wrap: nowrap; gap: 0 14px; }
+  .note .links { flex: none; }
+  .note button { white-space: nowrap; }
   .long { display: none; }
   .short { display: inline; }
 }
@@ -44,3 +46,5 @@
 .pair { display: flex; gap: 16px; align-items: center; padding: 12px 0; }
 .pair svg { flex: none; background: #fff; padding: 6px; box-sizing: content-box; }
 @media (max-width: 640px) { .status-box { position: fixed; inset: auto 0 0; width: 100%; } }
+.theme-menu { position: relative; border: 0; }
+.theme-menu summary { min-height: 44px; font-weight: 400; list-style: none; }

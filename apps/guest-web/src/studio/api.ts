@@ -10,6 +10,8 @@ export interface StudioEvent {
   themeAccent: string;
   templateId: string;
   folders: string[];
+  /** The part of the day new photos are filed under; empty when they are not. */
+  activeFolder: string;
   title: string;
   subtitle: string;
   footerText: string;
@@ -20,6 +22,9 @@ export interface StudioEvent {
   coverUrl: string | null;
   photoCount?: number;
   stripCount?: number;
+  /** Newest photo and newest card, shown when no cover is chosen. */
+  photoUrl?: string | null;
+  cardUrl?: string | null;
 }
 
 export interface Photo {
@@ -160,5 +165,11 @@ export function useLiveList<T extends { id: string }>(path: string | null, field
     }
   }, [fetchPage, list.next, update]);
 
-  return { ...list, offline, loaded, refresh, loadMore };
+  /** Corrects items already on screen, including those beyond the first page. */
+  const change = useCallback(
+    (fix: (item: T) => T) => update((old) => ({ ...old, items: old.items.map(fix) })),
+    [update]
+  );
+
+  return { ...list, offline, loaded, refresh, loadMore, change };
 }

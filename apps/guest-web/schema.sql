@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS events (
   studio_credit TEXT NOT NULL DEFAULT '189 Wedding Studio',
   theme_accent TEXT NOT NULL DEFAULT '#9E7C44',
   template_id TEXT NOT NULL DEFAULT 'postcard-signature',
-  folders_json TEXT NOT NULL DEFAULT '["พิธีเช้า","Backdrop","ฉลองเย็น","After-Party"]',
+  folders_json TEXT NOT NULL DEFAULT '[]',
   show_custom_text INTEGER NOT NULL DEFAULT 1,
   title TEXT NOT NULL DEFAULT '',
   subtitle TEXT NOT NULL DEFAULT '',

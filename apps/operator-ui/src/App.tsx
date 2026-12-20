@@ -28,14 +28,20 @@ import { FrameBuilderModal } from "./components/FrameBuilderModal";
 import { PrintPreviewModal } from "./components/PrintPreviewModal";
 import { LoginScreen } from "./components/LoginScreen";
 import { SlotEditor } from "./components/SlotEditor";
+import { ThemeMenu } from "./components/ThemeMenu";
+import { markWide } from "../../guest-web/src/lib/wide";
+import { Rail, type RailItem } from "../../guest-web/src/studio/Rail";
+import { Sections, type SectionChange } from "../../guest-web/src/studio/Sections";
+import { PrepPane } from "../../guest-web/src/studio/PrepPane";
+import { UndoButtons, useUndo } from "../../guest-web/src/studio/Undo";
+import { TonePicker, Tools } from "../../guest-web/src/studio/Tools";
+import { prepSteps } from "./lib/prep";
 import { jobStatusText, stationText } from "./lib/words";
 import { NewEventWizardModal } from "./components/NewEventWizardModal";
 import { ToastContainer, type ToastMessage } from "./components/ToastContainer";
 import { apiFetch, clearAuthToken, getAuthToken, setAuthToken } from "./lib/auth";
 
-const ENGINE_URL =
-  import.meta.env.VITE_ENGINE_URL ||
-  `http://${window.location.hostname}:3001`;
+const ENGINE_URL = import.meta.env.VITE_ENGINE_URL || `http://${window.location.hostname}:3001`;
 
 type AppMode = "operator" | "cowork" | "gallery";
 type JobFilter = "all" | "awaiting" | "pending" | "done" | "failed";
@@ -43,18 +49,27 @@ type PhotoPrintFilter = "all" | "unprinted" | "printed" | "flagged";
 
 const DEFAULT_ADJ: SlotAdjustment = { offsetX: 0, offsetY: 0, zoom: 1, fit: "cover" };
 
-const FILTER_OPTIONS: Array<{ id: PhotoFilter; label: string }> = [
-  { id: "original", label: "ธรรมชาติ" },
-  { id: "warm", label: "อุ่น" },
-  { id: "bw", label: "ขาวดำ" },
-  { id: "fade", label: "ฟิล์ม" },
-];
-
 const PHOTO_LAB_PRESETS: Array<{ id: string; label: string; value: PhotoLabSettings }> = [
-  { id: "natural", label: "ไม่ปรับ", value: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0 } },
-  { id: "korean", label: "ผิวนุ่ม", value: { brightness: 10, contrast: -6, warmth: -2, saturation: -8, softGlow: 20 } },
-  { id: "bright", label: "สว่างใส", value: { brightness: 12, contrast: 4, warmth: 4, saturation: 0, softGlow: 14 } },
-  { id: "film", label: "ฟิล์มอุ่น", value: { brightness: 4, contrast: 8, warmth: 16, saturation: -6, softGlow: 8 } },
+  {
+    id: "natural",
+    label: "ไม่ปรับ",
+    value: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0, skin: 0 },
+  },
+  {
+    id: "korean",
+    label: "ผิวนุ่ม",
+    value: { brightness: 10, contrast: -6, warmth: -2, saturation: -8, softGlow: 14, skin: 50 },
+  },
+  {
+    id: "bright",
+    label: "สว่างใส",
+    value: { brightness: 12, contrast: 4, warmth: 4, saturation: 0, softGlow: 10, skin: 20 },
+  },
+  {
+    id: "film",
+    label: "ฟิล์มอุ่น",
+    value: { brightness: 4, contrast: 8, warmth: 16, saturation: -6, softGlow: 8, skin: 0 },
+  },
 ];
 
 const LAB_SLIDERS = [
@@ -63,6 +78,7 @@ const LAB_SLIDERS = [
   ["warmth", "โทนอุ่น", 30],
   ["saturation", "ความสดสี", 50],
   ["softGlow", "ความนุ่ม", 40],
+  ["skin", "ผิวเนียน", 100],
 ] as const;
 
 const FLAG_TEXT: Record<string, string> = {
@@ -140,22 +156,20 @@ async function copyTextSafe(text: string): Promise<boolean> {
 export default function App() {
   const initialMode = parseInitialMode();
   const initialKiosk =
-    initialMode === "gallery" &&
-    new URLSearchParams(window.location.search).get("kiosk") === "1";
+    initialMode === "gallery" && new URLSearchParams(window.location.search).get("kiosk") === "1";
 
   const [mode, setMode] = useState<AppMode>(initialMode);
-  const [view, setView] = useState<"photos" | "sent">("photos");
+  const [view, setView] = useState<"photos" | "sent" | "prep">("photos");
   const [findOpen, setFindOpen] = useState(false);
   const [removingJobId, setRemovingJobId] = useState<string | null>(null);
-  const [pinNoteHidden, setPinNoteHidden] = useState(() => localStorage.getItem("189_pin_note") === "off");
+  const [pinNoteHidden, setPinNoteHidden] = useState(
+    () => localStorage.getItem("189_pin_note") === "off",
+  );
   const [kioskLocked, setKioskLocked] = useState<boolean>(initialKiosk);
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState(false);
 
-  const [darkMode, setDarkMode] = useState<boolean>(() =>
-    document.documentElement.classList.contains("dark")
-  );
   const [connected, setConnected] = useState(false);
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -187,7 +201,6 @@ export default function App() {
   ]);
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>("original");
   const [photoLab, setPhotoLab] = useState<PhotoLabSettings>({ ...DEFAULT_PHOTO_LAB });
-  const [labOpen, setLabOpen] = useState(false);
 
   const [activeSlotIndex, setActiveSlotIndex] = useState<number | null>(null);
   const [editingCropIndex, setEditingCropIndex] = useState<number | null>(null);
@@ -200,7 +213,7 @@ export default function App() {
   const [photoPrintFilter, setPhotoPrintFilter] = useState<PhotoPrintFilter>("all");
   const [photoFolderFilter, setPhotoFolderFilter] = useState<string>("");
   const [auditingPhotos, setAuditingPhotos] = useState(false);
-  const [quickZoneName, setQuickZoneName] = useState("");
+  const [moving, setMoving] = useState<string[] | null>(null);
   const [photoSort, setPhotoSort] = useState<"newest" | "oldest">("newest");
   const [newPhotoIds, setNewPhotoIds] = useState<Set<string>>(new Set());
 
@@ -223,19 +236,16 @@ export default function App() {
 
   const activeEvent = useMemo(
     () => events.find((e) => e.id === settings.activeEventId) || events[0] || null,
-    [events, settings.activeEventId]
+    [events, settings.activeEventId],
   );
 
-  const pushToast = useCallback(
-    (text: string, tone: ToastMessage["tone"] = "default") => {
-      const id = toastIdRef.current++;
-      setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3000);
-    },
-    []
-  );
+  const pushToast = useCallback((text: string, tone: ToastMessage["tone"] = "default") => {
+    const id = toastIdRef.current++;
+    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3000);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setTick((t) => t + 1), 30000);
@@ -253,7 +263,7 @@ export default function App() {
     setAdjustments((prev) => {
       if (prev.length === requiredSlots) return prev;
       return Array.from({ length: requiredSlots }, (_, i) =>
-        prev[i] ? { ...prev[i] } : { ...DEFAULT_ADJ }
+        prev[i] ? { ...prev[i] } : { ...DEFAULT_ADJ },
       );
     });
     setEditingCropIndex(null);
@@ -271,20 +281,6 @@ export default function App() {
     setPhotoFolderFilter("");
   }, [settings.activeEventId]);
 
-  const toggleDarkMode = useCallback(() => {
-    setDarkMode((prev) => {
-      const next = !prev;
-      document.documentElement.classList.toggle("dark", next);
-      document.documentElement.dataset.theme = next ? "dark" : "light";
-      try {
-        localStorage.setItem("backdrop-theme", next ? "dark" : "light");
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  }, []);
-
   const switchMode = useCallback((nextMode: AppMode, lock = false) => {
     setMode(nextMode);
     setKioskLocked(lock);
@@ -295,8 +291,8 @@ export default function App() {
           ? "/gallery?kiosk=1"
           : "/gallery"
         : nextMode === "cowork"
-        ? "/cowork"
-        : "/";
+          ? "/cowork"
+          : "/";
     if (window.location.pathname + window.location.search !== targetPath) {
       window.history.pushState({}, "", targetPath);
     }
@@ -306,8 +302,7 @@ export default function App() {
     const onPopState = () => {
       const next = parseInitialMode();
       const isKiosk =
-        next === "gallery" &&
-        new URLSearchParams(window.location.search).get("kiosk") === "1";
+        next === "gallery" && new URLSearchParams(window.location.search).get("kiosk") === "1";
       setMode(next);
       setKioskLocked(isKiosk);
     };
@@ -315,44 +310,47 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const fetchAll = useCallback(async (roleOverride?: AuthRole | null) => {
-    const role = roleOverride ?? authStatus?.role ?? "operator";
-    const [h, tplList, activeTpl, st, evtData, j] = await Promise.all([
-      apiFetch(`${ENGINE_URL}/api/health`).then((r) => r.json()),
-      apiFetch(`${ENGINE_URL}/api/templates`).then((r) => r.json()),
-      apiFetch(`${ENGINE_URL}/api/template`).then((r) => r.json()),
-      apiFetch(`${ENGINE_URL}/api/settings`).then((r) => r.json()),
-      apiFetch(`${ENGINE_URL}/api/events`).then((r) => r.json()),
-      apiFetch(`${ENGINE_URL}/api/jobs`).then((r) => r.json()),
-    ]);
-    setHealth(h && !h.authRequired ? h : null);
-    setTemplates(Array.isArray(tplList) ? tplList : []);
-    if (activeTpl && activeTpl.id) setTemplate(activeTpl);
-    if (st && st.activeTemplateId) {
-      setSettings(st);
-      setPhotoLab(st.photoLab || { ...DEFAULT_PHOTO_LAB });
-    }
-    setEvents(evtData?.events || []);
-    setJobs(Array.isArray(j) ? j : []);
-
-    if (role !== "sharing") {
-      const [lutList, p] = await Promise.all([
-        apiFetch(`${ENGINE_URL}/api/luts`).then((r) => r.json()),
-        apiFetch(`${ENGINE_URL}/api/photos?includeHidden=true`).then((r) => r.json()),
+  const fetchAll = useCallback(
+    async (roleOverride?: AuthRole | null) => {
+      const role = roleOverride ?? authStatus?.role ?? "operator";
+      const [h, tplList, activeTpl, st, evtData, j] = await Promise.all([
+        apiFetch(`${ENGINE_URL}/api/health`).then((r) => r.json()),
+        apiFetch(`${ENGINE_URL}/api/templates`).then((r) => r.json()),
+        apiFetch(`${ENGINE_URL}/api/template`).then((r) => r.json()),
+        apiFetch(`${ENGINE_URL}/api/settings`).then((r) => r.json()),
+        apiFetch(`${ENGINE_URL}/api/events`).then((r) => r.json()),
+        apiFetch(`${ENGINE_URL}/api/jobs`).then((r) => r.json()),
       ]);
-      setLuts(Array.isArray(lutList) ? lutList : []);
-      setPhotos(Array.isArray(p) ? p : []);
-    } else {
-      setLuts([]);
-      setPhotos([]);
-    }
-  }, [authStatus?.role]);
+      setHealth(h && !h.authRequired ? h : null);
+      setTemplates(Array.isArray(tplList) ? tplList : []);
+      if (activeTpl && activeTpl.id) setTemplate(activeTpl);
+      if (st && st.activeTemplateId) {
+        setSettings(st);
+        setPhotoLab(st.photoLab || { ...DEFAULT_PHOTO_LAB });
+      }
+      setEvents(evtData?.events || []);
+      setJobs(Array.isArray(j) ? j : []);
+
+      if (role !== "sharing") {
+        const [lutList, p] = await Promise.all([
+          apiFetch(`${ENGINE_URL}/api/luts`).then((r) => r.json()),
+          apiFetch(`${ENGINE_URL}/api/photos?includeHidden=true`).then((r) => r.json()),
+        ]);
+        setLuts(Array.isArray(lutList) ? lutList : []);
+        setPhotos(Array.isArray(p) ? p : []);
+      } else {
+        setLuts([]);
+        setPhotos([]);
+      }
+    },
+    [authStatus?.role],
+  );
 
   useEffect(() => {
     const onUnauthorized = () => {
       clearAuthToken();
       setAuthStatus((prev) =>
-        prev ? { ...prev, authenticated: false, authRequired: true, role: null } : null
+        prev ? { ...prev, authenticated: false, authRequired: true, role: null } : null,
       );
     };
     window.addEventListener("studio:unauthorized", onUnauthorized);
@@ -435,7 +433,7 @@ export default function App() {
       if (job.printStatus === "failed" && authStatus.role === "operator") {
         pushToast(
           `พิมพ์ไม่สำเร็จ #${job.uuid}${job.errorMessage ? ": " + job.errorMessage : ""}`,
-          "error"
+          "error",
         );
       }
     });
@@ -499,7 +497,7 @@ export default function App() {
       }
       pushToast("อัปเดตการตั้งค่าความปลอดภัยแล้ว", "success");
     },
-    [pushToast]
+    [pushToast],
   );
 
   const handleRevokeOtherSessions = useCallback(async () => {
@@ -532,8 +530,16 @@ export default function App() {
   const hiddenCount = useMemo(() => photos.filter((p) => p.hidden).length, [photos]);
   const flaggedCount = useMemo(
     () => photos.filter((p) => !p.hidden && (p.qualityFlags?.length ?? 0) > 0).length,
-    [photos]
+    [photos],
   );
+
+  // The part being viewed may be renamed or removed on another device.
+  const viewGone = Boolean(
+    photoFolderFilter && activeEvent && !activeEvent.folders.includes(photoFolderFilter),
+  );
+  useEffect(() => {
+    if (viewGone) setPhotoFolderFilter("");
+  }, [viewGone]);
 
   const visiblePhotos = useMemo(() => {
     let base = showHidden ? photos : photos.filter((p) => !p.hidden);
@@ -554,14 +560,12 @@ export default function App() {
 
   const awaitingCount = useMemo(
     () => jobs.filter((j) => j.printStatus === "awaiting_approval").length,
-    [jobs]
+    [jobs],
   );
 
   const pendingPrintCount = useMemo(
-    () =>
-      jobs.filter((j) => j.printStatus === "pending" || j.printStatus === "printing")
-        .length,
-    [jobs]
+    () => jobs.filter((j) => j.printStatus === "pending" || j.printStatus === "printing").length,
+    [jobs],
   );
 
   const filteredJobs = useMemo(() => {
@@ -581,9 +585,7 @@ export default function App() {
   }, [jobs, jobSearch, jobFilter]);
 
   const filledCount = slots.filter(Boolean).length;
-  const activeJobIndex = activeJobId
-    ? jobs.findIndex((j) => j.id === activeJobId)
-    : -1;
+  const activeJobIndex = activeJobId ? jobs.findIndex((j) => j.id === activeJobId) : -1;
   const activeJob = activeJobIndex >= 0 ? jobs[activeJobIndex] : null;
   const lightboxIndex = lightboxPhotoId
     ? visiblePhotos.findIndex((p) => p.id === lightboxPhotoId)
@@ -591,9 +593,7 @@ export default function App() {
   const lightboxPhoto = lightboxIndex >= 0 ? visiblePhotos[lightboxIndex] : null;
 
   const lowDisk =
-    health?.freeDiskGb !== null &&
-    health?.freeDiskGb !== undefined &&
-    health.freeDiskGb < 2;
+    health?.freeDiskGb !== null && health?.freeDiskGb !== undefined && health.freeDiskGb < 2;
 
   // Actions
   const togglePhotoSelection = useCallback(
@@ -622,7 +622,7 @@ export default function App() {
         return [...next.slice(1), photoId];
       });
     },
-    [activeSlotIndex, editingCropIndex]
+    [activeSlotIndex, editingCropIndex],
   );
 
   const handleToggleHidden = useCallback(
@@ -645,7 +645,7 @@ export default function App() {
         pushToast("ไม่สามารถอัปเดตสถานะรูปได้", "error");
       }
     },
-    [lightboxPhotoId, showHidden, pushToast]
+    [lightboxPhotoId, showHidden, pushToast],
   );
 
   const handleDropPhotoToSlot = useCallback((photoId: string, targetIdx: number) => {
@@ -690,7 +690,7 @@ export default function App() {
       if (editingCropIndex === idx) setEditingCropIndex(null);
       setActiveSlotIndex(idx);
     },
-    [editingCropIndex]
+    [editingCropIndex],
   );
 
   const handleChangeAdjustment = useCallback((idx: number, adj: SlotAdjustment) => {
@@ -735,11 +735,11 @@ export default function App() {
       const ok = await copyTextSafe(url);
       pushToast(ok ? "คัดลอกลิงก์แล้ว" : "ไม่สามารถคัดลอกลิงก์ได้", ok ? "success" : "error");
     },
-    [pushToast]
+    [pushToast],
   );
 
   const handleSaveSettings = useCallback(
-    async (patch: Partial<StudioSettings>) => {
+    async (patch: Partial<StudioSettings>, quiet = false) => {
       const res = await apiFetch(`${ENGINE_URL}/api/settings`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -754,24 +754,21 @@ export default function App() {
       ]);
       setTemplate(tpl);
       setHealth(h);
-      pushToast("บันทึกการตั้งค่าเรียบร้อยแล้ว", "success");
+      if (!quiet) pushToast("บันทึกการตั้งค่าเรียบร้อยแล้ว", "success");
     },
-    [pushToast]
+    [pushToast],
   );
 
-  const handleUpdateEvent = useCallback(
-    async (id: string, patch: Partial<EventProfile>) => {
-      const res = await apiFetch(`${ENGINE_URL}/api/events/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) return;
-      const updated = (await res.json()) as EventProfile;
-      setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
-    },
-    []
-  );
+  const handleUpdateEvent = useCallback(async (id: string, patch: Partial<EventProfile>) => {
+    const res = await apiFetch(`${ENGINE_URL}/api/events/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return;
+    const updated = (await res.json()) as EventProfile;
+    setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+  }, []);
 
   const handleActivateEvent = useCallback(
     async (id: string) => {
@@ -783,7 +780,7 @@ export default function App() {
       setSlots(Array<string | null>(requiredSlots).fill(null));
       pushToast("สลับงานเรียบร้อยแล้ว", "success");
     },
-    [fetchAll, requiredSlots, pushToast]
+    [fetchAll, requiredSlots, pushToast],
   );
 
   const handleUploadEventMedia = useCallback(
@@ -807,7 +804,7 @@ export default function App() {
       setEvents((prev) => prev.map((e) => (e.id === id ? data : e)));
       pushToast(kind === "cover" ? "อัปโหลดรูปปกอัลบั้มแล้ว" : "อัปโหลดโลโก้สตูดิโอแล้ว", "success");
     },
-    [pushToast]
+    [pushToast],
   );
 
   const handleDeleteEventMedia = useCallback(
@@ -819,7 +816,7 @@ export default function App() {
         pushToast("ลบรูปเรียบร้อยแล้ว", "success");
       }
     },
-    [pushToast]
+    [pushToast],
   );
 
   const handleChangePhotoFolder = useCallback(
@@ -832,10 +829,61 @@ export default function App() {
       if (res.ok) {
         const updated = (await res.json()) as RawPhotoRecord;
         setPhotos((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-        pushToast(folder ? `ย้ายไปโซน "${folder}" แล้ว` : "ย้ายกลับทั่วไปแล้ว", "success");
+        pushToast(folder ? `ย้ายไป “${folder}” แล้ว` : "ย้ายออกจากช่วงแล้ว", "success");
       }
     },
-    [pushToast]
+    [pushToast],
+  );
+
+  const postToEvent = async (path: string, body: object) => {
+    const res = await apiFetch(`${ENGINE_URL}/api/events/${activeEvent?.id}/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "ทำรายการไม่สำเร็จ ลองอีกครั้ง");
+    return data;
+  };
+
+  const handleSections = async (c: SectionChange) => {
+    try {
+      const updated = (await postToEvent("sections", c)) as EventProfile;
+      setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+      if (c.action === "add") pushToast(`เพิ่ม “${c.name}” แล้ว รูปใหม่จะเข้าช่วงนี้`, "success");
+      if (c.action === "into") {
+        pushToast(c.name ? `รูปใหม่จะเข้า “${c.name}”` : "รูปใหม่จะไม่แยกช่วง", "success");
+      }
+      return true;
+    } catch (err) {
+      pushToast((err as Error).message, "error");
+      return false;
+    }
+  };
+
+  const handleMovePhotos = async (ids: string[], to: string) => {
+    try {
+      await postToEvent("move-photos", { ids, folder: to });
+      setPhotos((prev) => prev.map((x) => (ids.includes(x.id) ? { ...x, folder: to } : x)));
+      setMoving(null);
+      pushToast(
+        to ? `ย้าย ${ids.length} รูปไป “${to}” แล้ว` : `ย้าย ${ids.length} รูปออกจากช่วงแล้ว`,
+        "success",
+      );
+    } catch (err) {
+      pushToast((err as Error).message, "error");
+    }
+  };
+
+  // Each card has its own history; the framing of one guest's photo means nothing for the next.
+  const history = useUndo(
+    { photoFilter, photoLab, adjustments },
+    (was) => {
+      setPhotoFilter(was.photoFilter);
+      setPhotoLab(was.photoLab);
+      setAdjustments(was.adjustments);
+    },
+    `${requiredSlots} ${slots.some(Boolean)}`,
   );
 
   const handleAuditPhotos = useCallback(async () => {
@@ -852,7 +900,7 @@ export default function App() {
       if (Array.isArray(data.photos)) setPhotos(data.photos);
       pushToast(
         `ตรวจแล้ว ${data.scanned} รูป ควรดูอีกครั้ง ${data.flagged} รูป`,
-        data.flagged > 0 ? "accent" : "success"
+        data.flagged > 0 ? "accent" : "success",
       );
     } catch (err: any) {
       pushToast(err?.message || "ตรวจรูปไม่สำเร็จ", "error");
@@ -877,7 +925,7 @@ export default function App() {
       data.cloudEnabled
         ? `สั่งซิงก์คิวที่ค้างใหม่แล้ว (${data.resetCount} รายการ)`
         : "ยังไม่ได้ต่อที่เก็บรูปบนอินเทอร์เน็ต",
-      data.cloudEnabled ? "success" : "default"
+      data.cloudEnabled ? "success" : "default",
     );
   }, [pushToast]);
 
@@ -901,9 +949,7 @@ export default function App() {
       if (!res.ok) throw new Error(data?.error || "ล้างไฟล์ไม่สำเร็จ");
       const total = data.removedThumbs + data.removedPreviews + data.removedStrips;
       const msg =
-        total > 0
-          ? `ลบไฟล์ที่ไม่ได้ใช้แล้ว ${total} ไฟล์ (คืนพื้นที่ ${data.freedMb} MB)`
-          : "ไม่มีไฟล์ที่ต้องลบ";
+        total > 0 ? `ลบไฟล์ที่ไม่ได้ใช้แล้ว ${total} ไฟล์ (คืนพื้นที่ ${data.freedMb} MB)` : "ไม่มีไฟล์ที่ต้องลบ";
       pushToast(msg, "success");
       return msg;
     } catch (err: any) {
@@ -933,9 +979,7 @@ export default function App() {
   const handleUploadFiles = useCallback(
     async (files: FileList | File[]) => {
       const list = Array.from(files).filter(
-        (f) =>
-          /^image\/(jpeg|jpg|png|webp)$/i.test(f.type) ||
-          /\.(jpe?g|png|webp)$/i.test(f.name)
+        (f) => /^image\/(jpeg|jpg|png|webp)$/i.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name),
       );
       if (list.length === 0) {
         pushToast("รองรับเฉพาะไฟล์ JPG, PNG หรือ WEBP", "error");
@@ -992,7 +1036,12 @@ export default function App() {
           const res = await apiFetch(`${ENGINE_URL}/api/photos/upload`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ filename: file.name, dataUrl }),
+            // Photos added while viewing one part of the day belong to it.
+            body: JSON.stringify({
+              filename: file.name,
+              dataUrl,
+              folder: photoFolderFilter || undefined,
+            }),
           });
           if (res.ok) okCount++;
         } catch {
@@ -1000,12 +1049,15 @@ export default function App() {
         }
       }
       if (okCount > 0) {
-        pushToast(`เพิ่มแล้ว ${okCount} รูป${okCount < list.length ? ` ไม่สำเร็จ ${list.length - okCount}` : ""}`, "success");
+        pushToast(
+          `เพิ่มแล้ว ${okCount} รูป${okCount < list.length ? ` ไม่สำเร็จ ${list.length - okCount}` : ""}`,
+          "success",
+        );
       } else {
         pushToast("ไม่สามารถเพิ่มรูปได้", "error");
       }
     },
-    [pushToast]
+    [pushToast, photoFolderFilter],
   );
 
   const handleDeleteTemplate = useCallback(
@@ -1018,7 +1070,7 @@ export default function App() {
       await fetchAll();
       pushToast("ลบกรอบเรียบร้อยแล้ว");
     },
-    [fetchAll, pushToast]
+    [fetchAll, pushToast],
   );
 
   const handleUploadLut = useCallback(
@@ -1040,7 +1092,7 @@ export default function App() {
         pushToast(err?.message || "นำเข้า LUT ไม่สำเร็จ", "error");
       }
     },
-    [handleSaveSettings, pushToast]
+    [handleSaveSettings, pushToast],
   );
 
   const handleDeleteLut = useCallback(
@@ -1054,7 +1106,7 @@ export default function App() {
       }
       pushToast("ลบไฟล์ LUT แล้ว");
     },
-    [settings.activeLutId, pushToast]
+    [settings.activeLutId, pushToast],
   );
 
   const handleArchiveJob = useCallback(
@@ -1067,7 +1119,7 @@ export default function App() {
       setJobs((prev) => prev.filter((x) => x.id !== jobId));
       pushToast("นำออกจากคิวและแกลเลอรีแล้ว");
     },
-    [pushToast]
+    [pushToast],
   );
 
   const handleApproveJob = useCallback(
@@ -1085,7 +1137,7 @@ export default function App() {
       }
       pushToast("อนุมัติและส่งพิมพ์แล้ว", "success");
     },
-    [pushToast]
+    [pushToast],
   );
 
   const handleComposeAndPrint = useCallback(async () => {
@@ -1133,9 +1185,9 @@ export default function App() {
         job.printStatus === "awaiting_approval"
           ? `ส่งงานเข้าคิวรออนุมัติ #${job.uuid} แล้ว`
           : job.printStatus === "mock_printed"
-          ? "สร้าง QR แล้ว"
-          : `สร้าง QR และส่งพิมพ์ ${copies} แผ่นแล้ว`,
-        "success"
+            ? "สร้าง QR แล้ว"
+            : `สร้าง QR และส่งพิมพ์ ${copies} แผ่นแล้ว`,
+        "success",
       );
       apiFetch(`${ENGINE_URL}/api/health`)
         .then((r) => r.json())
@@ -1175,7 +1227,7 @@ export default function App() {
         pushToast("ส่งพิมพ์ซ้ำไม่สำเร็จ", "error");
       }
     },
-    [pushToast]
+    [pushToast],
   );
 
   const handleUnlockKiosk = () => {
@@ -1266,7 +1318,6 @@ export default function App() {
       dateText: string;
       studioCredit: string;
       templateId: string;
-      folders: string[];
       brandingTitle: string;
       brandingFooter: string;
       showCustomText: boolean;
@@ -1290,10 +1341,6 @@ export default function App() {
       });
       if (!res.ok) throw new Error("สร้างงานไม่สำเร็จ");
       const created = (await res.json()) as EventProfile;
-      await handleUpdateEvent(created.id, {
-        folders: payload.folders,
-        activeFolder: payload.folders[0] || "",
-      });
       await handleSaveSettings({
         activeTemplateId: payload.templateId,
         activeEventId: created.id,
@@ -1312,7 +1359,7 @@ export default function App() {
       setMode("operator");
       pushToast(`สร้างและเปิดงาน "${payload.name}" เรียบร้อยแล้ว`, "success");
     },
-    [handleUpdateEvent, handleSaveSettings, handleUploadEventMedia, fetchAll, pushToast]
+    [handleSaveSettings, handleUploadEventMedia, fetchAll, pushToast],
   );
 
   const spotlightJob = jobs[spotlightIdx] ?? jobs[0] ?? null;
@@ -1355,26 +1402,67 @@ export default function App() {
         ? template.canvasWidth
         : template.canvasWidth / 2) / template.canvasHeight
     : 1 / 3;
+  const cardPhoto = photosById.get(slots.find(Boolean) ?? "");
   const allContain =
     filledCount > 0 && slots.every((s, i) => !s || adjustments[i]?.fit === "contain");
   const noPins = authStatus && !Object.values(authStatus.configured).some(Boolean);
   const tone = { filter: comparingOriginal ? ("original" as const) : photoFilter };
 
+  const menu: RailItem[] = [
+    { id: "photos", icon: "studio", label: "Studio" },
+    {
+      id: "sent",
+      icon: "sent",
+      label: `ส่งแล้ว${jobs.length ? ` ${jobs.length}` : ""}`,
+      alert: awaitingCount > 0 && !isCowork ? `รออนุมัติ ${awaitingCount}` : undefined,
+    },
+  ];
+  if (isOperatorRole) {
+    menu.push({ id: "events", icon: "events", label: "งาน" });
+    menu.push({ id: "prep", icon: "prep", label: "เตรียมงาน" });
+    menu.push({ id: "settings", icon: "settings", label: "ตั้งค่า" });
+  }
+  const goTo = (id: string) => {
+    if (id === "events") return openSettingsTab("event");
+    if (id === "settings") return openSettingsTab("printer");
+    if (!isWorkMode) switchMode("operator");
+    setSettingsOpen(false);
+    setView(id as typeof view);
+  };
+
+  const saveCard = (patch: Partial<StudioSettings>) =>
+    handleSaveSettings(patch, true).catch((err) => pushToast((err as Error).message, "error"));
+  // The card changes while typing; the text is saved when the field is left.
+  const cardText = (key: "title" | "subtitle" | "footerText", label: string) => (
+    <label className="field">
+      {label}
+      <input
+        id={`card-${key}`}
+        value={settings.branding[key]}
+        maxLength={100}
+        onChange={(e) => {
+          const value = e.target.value;
+          setSettings((s) => ({
+            ...s,
+            branding: { ...s.branding, showCustomText: true, [key]: value },
+          }));
+        }}
+        onBlur={() => void saveCard({ branding: settings.branding })}
+      />
+    </label>
+  );
+
   const notes: React.ReactNode[] = [];
   if (isWorkMode && isCowork) {
     notes.push(
       <div className="note" key="cowork">
-        <p>
-          {needsApproval
-            ? "จอผู้ช่วย งานที่ส่งจะรอโต๊ะหลักอนุมัติก่อนพิมพ์"
-            : "จอผู้ช่วย งานที่ส่งจะพิมพ์ทันที"}
-        </p>
+        <p>{needsApproval ? "จอผู้ช่วย งานที่ส่งจะรอโต๊ะหลักอนุมัติก่อนพิมพ์" : "จอผู้ช่วย งานที่ส่งจะพิมพ์ทันที"}</p>
         {isOperatorRole && (
           <button type="button" className="txt" onClick={() => switchMode("operator")}>
             กลับโต๊ะหลัก
           </button>
         )}
-      </div>
+      </div>,
     );
   }
   if (isWorkMode && !isCowork && lowDisk) {
@@ -1384,13 +1472,13 @@ export default function App() {
         <button type="button" className="txt" onClick={() => openSettingsTab("system")}>
           จัดการพื้นที่
         </button>
-      </div>
+      </div>,
     );
   }
-  if (isWorkMode && isOperatorRole && noPins && !pinNoteHidden) {
+  if (isWorkMode && !isCowork && isOperatorRole && noPins && !pinNoteHidden) {
     notes.push(
       <div className="note" key="pins">
-        <p>ยังไม่ได้ตั้งรหัส iPad และมือถือทีมงานจึงยังเข้าใช้ไม่ได้</p>
+        <p>ยังไม่ได้ตั้งรหัส iPad และมือถือจึงยังเข้าไม่ได้</p>
         <div className="links">
           <button type="button" className="txt" onClick={() => openSettingsTab("system")}>
             ตั้งรหัส
@@ -1403,769 +1491,832 @@ export default function App() {
               setPinNoteHidden(true);
             }}
           >
-            ใช้เครื่องนี้เครื่องเดียว
+            ใช้เครื่องเดียว
           </button>
         </div>
-      </div>
+      </div>,
     );
   }
 
   return (
-    <div className="page team onsite">
-      <header>
-        {isOperatorRole && !kioskLocked ? (
-          <button
-            type="button"
-            className="which"
-            title="ดูงานทั้งหมด"
-            onClick={() => openSettingsTab("event")}
-          >
-            {activeEvent?.name || "189 Studio"}
-          </button>
-        ) : (
-          <div className="serif which">{activeEvent?.name || "189 Studio"}</div>
-        )}
+    <div className={kioskLocked ? "page team onsite solo" : "page team onsite"}>
+      {!kioskLocked && (
+        <Rail
+          items={menu}
+          current={
+            settingsOpen
+              ? settingsTab === "event"
+                ? "events"
+                : "settings"
+              : isWorkMode
+                ? view
+                : ""
+          }
+          onGo={goTo}
+        />
+      )}
+      <div className="stage">
+        <header>
+          {isOperatorRole && !kioskLocked ? (
+            <button
+              type="button"
+              className="which"
+              title="ดูงานทั้งหมด"
+              onClick={() => openSettingsTab("event")}
+            >
+              {activeEvent?.name || "189 Wedding Studio"}
+            </button>
+          ) : (
+            <div className="serif which">{activeEvent?.name || "189 Wedding Studio"}</div>
+          )}
 
-        {!kioskLocked && (
-          <nav className="opts" aria-label="หน้าหลัก">
+          {isWorkMode && isOperatorRole && (
+            <HealthPopover
+              health={health}
+              connected={connected}
+              onCopyUrl={handleCopyUrl}
+              onOpenSettings={() => openSettingsTab("printer")}
+              onRetrySync={handleRetrySync}
+            />
+          )}
+          {isWorkMode && !isOperatorRole && !station.ok && !connected && (
+            <span className="bad small" role="status">
+              {station.text}
+            </span>
+          )}
+          {!kioskLocked && <ThemeMenu />}
+          {kioskLocked ? (
             <button
               type="button"
-              aria-current={isWorkMode && view === "photos" && !settingsOpen ? "page" : undefined}
+              className="small mute"
+              style={{ marginLeft: "auto" }}
               onClick={() => {
-                if (!isWorkMode) switchMode("operator");
-                setView("photos");
+                if (userRole === "sharing") {
+                  if (window.confirm("ออกจากจอแขกใช่ไหม")) void handleLogout();
+                } else if (!settings.kioskPin) {
+                  switchMode("gallery", false);
+                } else {
+                  setPinInput("");
+                  setPinError(false);
+                  setUnlockOpen(true);
+                }
               }}
             >
-              รูป
+              ทีมงาน
             </button>
-            <button
-              type="button"
-              aria-current={isWorkMode && view === "sent" && !settingsOpen ? "page" : undefined}
-              onClick={() => {
-                if (!isWorkMode) switchMode("operator");
-                setView("sent");
-              }}
-            >
-              ส่งแล้ว{jobs.length ? ` ${jobs.length}` : ""}
-              {awaitingCount > 0 && !isCowork ? ` · รออนุมัติ ${awaitingCount}` : ""}
-            </button>
-            {isOperatorRole && (
-              <button
-                type="button"
-                aria-current={settingsOpen ? "page" : undefined}
-                onClick={() => openSettingsTab("event")}
-              >
-                งาน
+          ) : (
+            (authStatus?.authRequired || authStatus?.configured.operator) && (
+              <button type="button" className="small mute" onClick={() => void handleLogout()}>
+                ออก
               </button>
-            )}
-          </nav>
-        )}
+            )
+          )}
+        </header>
 
-        {isWorkMode && isOperatorRole && (
-          <HealthPopover
-            health={health}
-            connected={connected}
-            onCopyUrl={handleCopyUrl}
-            onOpenSettings={() => openSettingsTab("printer")}
-            onRetrySync={handleRetrySync}
+        <div>{notes}</div>
+
+        {isWorkMode && view === "prep" && isOperatorRole && (
+          <PrepPane
+            eventId={activeEvent?.id || ""}
+            eventName={activeEvent?.name || ""}
+            groups={prepSteps(
+              {
+                event: activeEvent,
+                health,
+                auth: authStatus,
+                photoCount: photos.length,
+                jobs,
+                oneDevice: pinNoteHidden,
+              },
+              {
+                newEvent: () => setWizardOpen(true),
+                settings: openSettingsTab,
+                studio: () => setView("photos"),
+              },
+            )}
           />
         )}
-        {isWorkMode && !isOperatorRole && !station.ok && !connected && (
-          <span className="bad small" role="status">{station.text}</span>
-        )}
-        {!kioskLocked && (
-          <button type="button" className="small mute" onClick={toggleDarkMode}>
-            {darkMode ? "จอสว่าง" : "จอมืด"}
-          </button>
-        )}
-        {kioskLocked ? (
-          <button
-            type="button"
-            className="small mute"
-            style={{ marginLeft: "auto" }}
-            onClick={() => {
-              if (userRole === "sharing") {
-                if (window.confirm("ออกจากจอแขกใช่ไหม")) void handleLogout();
-              } else if (!settings.kioskPin) {
-                switchMode("gallery", false);
-              } else {
-                setPinInput("");
-                setPinError(false);
-                setUnlockOpen(true);
-              }
-            }}
-          >
-            ทีมงาน
-          </button>
-        ) : (
-          (authStatus?.authRequired || authStatus?.configured.operator) && (
-            <button type="button" className="small mute" onClick={() => void handleLogout()}>
-              ออก
-            </button>
-          )
-        )}
-      </header>
 
-      <div>{notes}</div>
+        {isWorkMode && view === "photos" && (
+          <div className="work">
+            <section
+              className={`pick${draggingExternal ? " drop" : ""}`}
+              aria-label="รูปจากกล้อง"
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes("Files")) {
+                  e.preventDefault();
+                  setDraggingExternal(true);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) setDraggingExternal(false);
+              }}
+              onDrop={(e) => {
+                if (e.dataTransfer.files?.length > 0) {
+                  e.preventDefault();
+                  setDraggingExternal(false);
+                  void handleUploadFiles(e.dataTransfer.files);
+                }
+              }}
+            >
+              {[fileInputRef, cameraInputRef].map((ref, i) => (
+                <input
+                  key={i}
+                  ref={ref}
+                  type="file"
+                  hidden
+                  multiple={i === 0}
+                  accept={i === 0 ? "image/jpeg,image/png,image/webp" : "image/*"}
+                  capture={i === 1 ? "environment" : undefined}
+                  onChange={(e) => {
+                    if (e.target.files?.length) void handleUploadFiles(Array.from(e.target.files));
+                    e.target.value = "";
+                  }}
+                />
+              ))}
 
-      {isWorkMode && view === "photos" && (
-        <div className="work">
-          <section
-            className={`pick${draggingExternal ? " drop" : ""}`}
-            aria-label="รูปจากกล้อง"
-            onDragOver={(e) => {
-              if (e.dataTransfer.types.includes("Files")) {
-                e.preventDefault();
-                setDraggingExternal(true);
-              }
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDraggingExternal(false);
-            }}
-            onDrop={(e) => {
-              if (e.dataTransfer.files?.length > 0) {
-                e.preventDefault();
-                setDraggingExternal(false);
-                void handleUploadFiles(e.dataTransfer.files);
-              }
-            }}
-          >
-            {[fileInputRef, cameraInputRef].map((ref, i) => (
-              <input
-                key={i}
-                ref={ref}
-                type="file"
-                hidden
-                multiple={i === 0}
-                accept={i === 0 ? "image/jpeg,image/png,image/webp" : "image/*"}
-                capture={i === 1 ? "environment" : undefined}
-                onChange={(e) => {
-                  if (e.target.files?.length) void handleUploadFiles(Array.from(e.target.files));
-                  e.target.value = "";
+              <Sections
+                names={activeEvent?.folders || []}
+                current={photoFolderFilter}
+                onCurrent={(z) => {
+                  setPhotoFolderFilter(z);
+                  setMoving((m) => m && []);
                 }}
-              />
-            ))}
-
-            <div className="bar">
-              <div className="opts" role="group" aria-label="ช่วงของงาน">
-                {["", ...(activeEvent?.folders || [])].map((z) => (
-                  <button
-                    key={z}
-                    type="button"
-                    aria-pressed={photoFolderFilter === z}
-                    onClick={() => {
-                      setPhotoFolderFilter(z);
-                      // New shots from the camera are filed under the zone the main desk is on.
-                      if (activeEvent && isOperatorRole) {
-                        void handleUpdateEvent(activeEvent.id, { activeFolder: z });
-                      }
-                    }}
-                  >
-                    {z || "ทั้งหมด"}
-                  </button>
-                ))}
-              </div>
-              <div className="tools">
-                {photos.length > hiddenCount && (
-                  <button type="button" className="txt" onClick={handleFillLatest}>
-                    {requiredSlots > 1 ? `${requiredSlots} รูปล่าสุด` : "รูปล่าสุด"}
-                  </button>
-                )}
-                {window.matchMedia("(pointer: coarse)").matches && (
-                  <button type="button" className="txt" onClick={() => cameraInputRef.current?.click()}>
-                    ถ่ายรูป
-                  </button>
-                )}
-                <button type="button" className="txt" onClick={() => fileInputRef.current?.click()}>
-                  เพิ่มรูป
-                </button>
-                {photos.length > 0 && (
+                into={activeEvent?.activeFolder || ""}
+                onChange={handleSections}
+                canEdit={isOperatorRole}
+                moving={moving}
+                onMoving={setMoving}
+                shown={visiblePhotos.filter((p) => !p.hidden).map((p) => p.id)}
+                onMove={handleMovePhotos}
+              >
+                <div className="tools">
+                  {photos.length > hiddenCount && (
+                    <button type="button" className="txt" onClick={handleFillLatest}>
+                      {requiredSlots > 1 ? `${requiredSlots} รูปล่าสุด` : "รูปล่าสุด"}
+                    </button>
+                  )}
+                  {window.matchMedia("(pointer: coarse)").matches && (
+                    <button
+                      type="button"
+                      className="txt"
+                      onClick={() => cameraInputRef.current?.click()}
+                    >
+                      ถ่ายรูป
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="txt"
-                    aria-expanded={findOpen}
-                    onClick={() => {
-                      if (findOpen) {
-                        setPhotoSearch("");
-                        setPhotoPrintFilter("all");
-                        setShowHidden(false);
-                      }
-                      setFindOpen(!findOpen);
-                    }}
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    {findOpen ? "เลิกค้นหา" : "ค้นหา"}
+                    เพิ่มรูป
                   </button>
-                )}
-              </div>
-            </div>
-
-            {findOpen && (
-              <div className="find">
-                <input
-                  id="photo-search"
-                  type="search"
-                  aria-label="ชื่อไฟล์"
-                  placeholder="ชื่อไฟล์"
-                  value={photoSearch}
-                  onChange={(e) => setPhotoSearch(e.target.value)}
-                />
-                <div className="opts" role="group" aria-label="กรองรูป">
-                  {(
-                    [
-                      ["all", "ทุกรูป"],
-                      ["unprinted", "ยังไม่ใช้"],
-                      ["printed", "ใช้แล้ว"],
-                      ["flagged", `ควรตรวจ${flaggedCount ? ` ${flaggedCount}` : ""}`],
-                    ] as const
-                  ).map(([k, label]) => (
+                  {photos.length > 0 && (
                     <button
-                      key={k}
                       type="button"
-                      aria-pressed={photoPrintFilter === k}
-                      onClick={() => setPhotoPrintFilter(k)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="txt"
-                  onClick={() => setPhotoSort((s) => (s === "newest" ? "oldest" : "newest"))}
-                >
-                  {photoSort === "newest" ? "เรียงใหม่ไปเก่า" : "เรียงเก่าไปใหม่"}
-                </button>
-                <button
-                  type="button"
-                  className="txt"
-                  disabled={auditingPhotos}
-                  onClick={() => void handleAuditPhotos()}
-                >
-                  {auditingPhotos ? "กำลังหา" : "หารูปเบลอและรูปซ้ำ"}
-                </button>
-                {hiddenCount > 0 && (
-                  <button type="button" className="txt" onClick={() => setShowHidden((v) => !v)}>
-                    {showHidden ? "เก็บรูปที่ซ่อน" : `ดูรูปที่ซ่อน ${hiddenCount}`}
-                  </button>
-                )}
-                {isOperatorRole && activeEvent && (
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const name = quickZoneName.trim().slice(0, 40);
-                      if (!name) return;
-                      await handleUpdateEvent(activeEvent.id, {
-                        folders: Array.from(new Set([...(activeEvent.folders || []), name])),
-                        activeFolder: name,
-                      });
-                      setPhotoFolderFilter(name);
-                      setQuickZoneName("");
-                    }}
-                  >
-                    <input
-                      id="new-zone"
-                      aria-label="เพิ่มช่วงของงาน"
-                      placeholder="เพิ่มช่วงของงาน"
-                      value={quickZoneName}
-                      onChange={(e) => setQuickZoneName(e.target.value)}
-                    />{" "}
-                    {quickZoneName.trim() && <button className="txt">เพิ่ม</button>}
-                  </form>
-                )}
-              </div>
-            )}
-
-            {activeSlotIndex !== null && requiredSlots > 1 && (
-              <div className="row">
-                แตะรูปสำหรับช่องที่ {activeSlotIndex + 1}
-                <button type="button" className="txt" onClick={() => setActiveSlotIndex(null)}>
-                  ยกเลิก
-                </button>
-              </div>
-            )}
-
-            {photos.length === 0 ? (
-              <div className="message" style={{ minHeight: "44dvh" }}>
-                <h2>รูปแรกกำลังจะมา</h2>
-                <p className="mute">
-                  รูปจากกล้องจะขึ้นที่นี่เอง หรือลากไฟล์มาวาง
-                  {health && !health.ftpRunning && isOperatorRole
-                    ? " ถ้าใช้กล้อง Wi-Fi ให้เปิดรับรูปในหน้างานก่อน"
-                    : ""}
-                </p>
-                <button type="button" className="go fit" onClick={() => fileInputRef.current?.click()}>
-                  เลือกรูปจากเครื่อง
-                </button>
-              </div>
-            ) : visiblePhotos.length === 0 ? (
-              <div className="message" style={{ minHeight: "44dvh" }}>
-                <h2>ไม่มีรูปในส่วนนี้</h2>
-              </div>
-            ) : (
-              <div className="shots">
-                {visiblePhotos.map((photo) => {
-                  const at = slots.indexOf(photo.id);
-                  const flag = photo.qualityFlags?.[0];
-                  return (
-                    <div
-                      key={photo.id}
-                      className="tile"
-                      draggable={!photo.hidden}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData("application/x-backdrop-photo", photo.id);
-                        e.dataTransfer.effectAllowed = "copyMove";
+                      className="txt"
+                      aria-expanded={findOpen}
+                      onClick={() => {
+                        if (findOpen) {
+                          setPhotoSearch("");
+                          setPhotoPrintFilter("all");
+                          setShowHidden(false);
+                        }
+                        setFindOpen(!findOpen);
                       }}
                     >
-                      <button
-                        type="button"
-                        aria-pressed={at >= 0}
-                        aria-label={photo.filename}
-                        title={`${photo.filename} ${formatRelativeTime(photo.capturedAt)}`}
-                        className={photo.hidden ? "off" : undefined}
-                        onClick={() =>
-                          photo.hidden ? void handleToggleHidden(photo) : togglePhotoSelection(photo.id)
-                        }
-                      >
-                        <img
-                          src={`${ENGINE_URL}${photo.thumbUrl}`}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                        />
-                        {photo.hidden ? (
-                          <i className="used">แตะเพื่อนำกลับ</i>
-                        ) : at >= 0 ? (
-                          <i>{requiredSlots > 1 ? `รูปที่ ${at + 1}` : "เลือกแล้ว"}</i>
-                        ) : newPhotoIds.has(photo.id) ? (
-                          <i>ใหม่</i>
-                        ) : (photo.usedCount ?? 0) > 0 ? (
-                          <i className="used">ใช้แล้ว</i>
-                        ) : null}
-                        {!photo.hidden && flag && <i className="flag">{FLAG_TEXT[flag] || "ควรตรวจ"}</i>}
-                      </button>
-                      {!photo.hidden && (
-                        <button
-                          type="button"
-                          className="more"
-                          aria-label={`ขยาย ${photo.filename}`}
-                          onClick={() => setLightboxPhotoId(photo.id)}
-                        >
-                          <IconExpand className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                      {findOpen ? "เลิกค้นหา" : "ค้นหา"}
+                    </button>
+                  )}
+                </div>
+              </Sections>
 
-          <section className="make" aria-label="การ์ด">
-            <div className="sheet">
-              <div className="live" style={{ "--ratio": cardRatio } as React.CSSProperties}>
-                <LiveStripPreview
-                  engineUrl={ENGINE_URL}
-                  template={template}
-                  slots={slots}
-                  adjustments={adjustments}
-                  filter={tone.filter}
-                  photoLab={comparingOriginal ? DEFAULT_PHOTO_LAB : photoLab}
-                  branding={settings.branding}
-                  photosById={photosById}
-                  activeSlotIndex={activeSlotIndex}
-                  editingCropIndex={editingCropIndex}
-                  onSelectSlotTarget={(idx) =>
-                    setActiveSlotIndex((curr) => (curr === idx ? null : idx))
-                  }
-                  onEditCrop={setEditingCropIndex}
-                  onMoveSlot={handleMoveSlot}
-                  onDropPhotoToSlot={handleDropPhotoToSlot}
-                />
-              </div>
-            </div>
-
-            <div className="ctl">
-              {editingCropIndex !== null && slots[editingCropIndex] ? (
-                <SlotEditor
-                  index={editingCropIndex}
-                  count={requiredSlots}
-                  value={adjustments[editingCropIndex] ?? DEFAULT_ADJ}
-                  onChange={(adj) => handleChangeAdjustment(editingCropIndex, adj)}
-                  onMove={(to) => {
-                    handleMoveSlot(editingCropIndex, to);
-                    setEditingCropIndex(to);
-                  }}
-                  onReplace={() => {
-                    setActiveSlotIndex(editingCropIndex);
-                    setEditingCropIndex(null);
-                  }}
-                  onRemove={() => handleClearSlot(editingCropIndex)}
-                  onDone={() => setEditingCropIndex(null)}
-                />
-              ) : (
-                <>
-                  <div className="opts" role="group" aria-label="โทนสี">
-                    {FILTER_OPTIONS.map((f) => (
+              {findOpen && (
+                <div className="find">
+                  <input
+                    id="photo-search"
+                    type="search"
+                    aria-label="ชื่อไฟล์"
+                    placeholder="ชื่อไฟล์"
+                    value={photoSearch}
+                    onChange={(e) => setPhotoSearch(e.target.value)}
+                  />
+                  <div className="opts" role="group" aria-label="กรองรูป">
+                    {(
+                      [
+                        ["all", "ทุกรูป"],
+                        ["unprinted", "ยังไม่ใช้"],
+                        ["printed", "ใช้แล้ว"],
+                        ["flagged", `ควรตรวจ${flaggedCount ? ` ${flaggedCount}` : ""}`],
+                      ] as const
+                    ).map(([k, label]) => (
                       <button
-                        key={f.id}
+                        key={k}
                         type="button"
-                        aria-pressed={photoFilter === f.id}
-                        onClick={() => setPhotoFilter(f.id)}
+                        aria-pressed={photoPrintFilter === k}
+                        onClick={() => setPhotoPrintFilter(k)}
                       >
-                        {f.label}
+                        {label}
                       </button>
                     ))}
                   </div>
-
-                  {filledCount === 0 ? (
-                    <p className="small mute">แตะรูปเพื่อทำการ์ด</p>
-                  ) : (
-                    filledCount < requiredSlots && (
-                      <p className="small mute">
-                        เลือกแล้ว {filledCount} จาก {requiredSlots} รูป ช่องที่เหลือจะใช้รูปซ้ำ
-                      </p>
-                    )
-                  )}
-
-                  {(printerReady || isCowork) && (
-                    <div className="row">
-                      {isCowork ? (
-                        <span>จำนวนพิมพ์</span>
-                      ) : (
-                        <label className="check">
-                          <input
-                            id="print-now"
-                            type="checkbox"
-                            checked={printImmediately}
-                            onChange={(e) => setPrintImmediately(e.target.checked)}
-                          />
-                          พิมพ์ด้วย
-                        </label>
-                      )}
-                      {willPrint && (
-                        <div className="count">
-                          <button
-                            type="button"
-                            aria-label="ลดจำนวน"
-                            disabled={copies <= 1}
-                            onClick={() => setCopies((c) => Math.max(1, c - 1))}
-                          >
-                            −
-                          </button>
-                          {copies} แผ่น
-                          <button
-                            type="button"
-                            aria-label="เพิ่มจำนวน"
-                            disabled={copies >= 10}
-                            onClick={() => setCopies((c) => Math.min(10, c + 1))}
-                          >
-                            +
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
                   <button
                     type="button"
-                    className="go"
-                    disabled={filledCount === 0 || submitting}
-                    onClick={() => void handleComposeAndPrint()}
+                    className="txt"
+                    onClick={() => setPhotoSort((s) => (s === "newest" ? "oldest" : "newest"))}
                   >
-                    {submitting
-                      ? "กำลังสร้าง"
-                      : needsApproval
-                      ? "ส่งให้โต๊ะหลัก"
-                      : willPrint
-                      ? "สร้าง QR และพิมพ์"
-                      : "สร้าง QR"}
+                    {photoSort === "newest" ? "เรียงใหม่ไปเก่า" : "เรียงเก่าไปใหม่"}
                   </button>
+                  <button
+                    type="button"
+                    className="txt"
+                    disabled={auditingPhotos}
+                    onClick={() => void handleAuditPhotos()}
+                  >
+                    {auditingPhotos ? "กำลังหา" : "หารูปเบลอและรูปซ้ำ"}
+                  </button>
+                  {hiddenCount > 0 && (
+                    <button type="button" className="txt" onClick={() => setShowHidden((v) => !v)}>
+                      {showHidden ? "เก็บรูปที่ซ่อน" : `ดูรูปที่ซ่อน ${hiddenCount}`}
+                    </button>
+                  )}
+                </div>
+              )}
 
-                  <div className="links">
+              {activeSlotIndex !== null && requiredSlots > 1 && (
+                <div className="row">
+                  แตะรูปสำหรับช่องที่ {activeSlotIndex + 1}
+                  <button type="button" className="txt" onClick={() => setActiveSlotIndex(null)}>
+                    ยกเลิก
+                  </button>
+                </div>
+              )}
+
+              {photos.length === 0 ? (
+                <div className="message" style={{ minHeight: "44dvh" }}>
+                  <h2>รูปแรกกำลังจะมา</h2>
+                  <p className="mute">
+                    รูปจากกล้องจะขึ้นที่นี่เอง หรือลากไฟล์มาวาง
+                    {health && !health.ftpRunning && isOperatorRole
+                      ? " ถ้าใช้กล้อง Wi-Fi ให้เปิดรับรูปในหน้างานก่อน"
+                      : ""}
+                  </p>
+                  <button
+                    type="button"
+                    className="go fit"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    เลือกรูปจากเครื่อง
+                  </button>
+                </div>
+              ) : visiblePhotos.length === 0 ? (
+                <div className="message" style={{ minHeight: "44dvh" }}>
+                  <h2>ไม่มีรูปในส่วนนี้</h2>
+                </div>
+              ) : (
+                <div className="shots">
+                  {visiblePhotos.map((photo) => {
+                    const at = (moving || slots).indexOf(photo.id);
+                    const flag = photo.qualityFlags?.[0];
+                    return (
+                      <div
+                        key={photo.id}
+                        className="tile"
+                        draggable={!photo.hidden}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData("application/x-backdrop-photo", photo.id);
+                          e.dataTransfer.effectAllowed = "copyMove";
+                        }}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={at >= 0}
+                          aria-label={photo.filename}
+                          title={`${photo.filename} ${formatRelativeTime(photo.capturedAt)}`}
+                          className={photo.hidden ? "off" : undefined}
+                          onClick={() =>
+                            photo.hidden
+                              ? void handleToggleHidden(photo)
+                              : moving
+                                ? setMoving(
+                                    at >= 0
+                                      ? moving.filter((x) => x !== photo.id)
+                                      : [...moving, photo.id],
+                                  )
+                                : togglePhotoSelection(photo.id)
+                          }
+                        >
+                          <img
+                            src={`${ENGINE_URL}${photo.thumbUrl}`}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                          />
+                          {photo.hidden ? (
+                            <i className="used">แตะเพื่อนำกลับ</i>
+                          ) : at >= 0 ? (
+                            <i>{!moving && requiredSlots > 1 ? `รูปที่ ${at + 1}` : "เลือกแล้ว"}</i>
+                          ) : newPhotoIds.has(photo.id) ? (
+                            <i>ใหม่</i>
+                          ) : (photo.usedCount ?? 0) > 0 ? (
+                            <i className="used">ใช้แล้ว</i>
+                          ) : null}
+                          {!photo.hidden && flag && (
+                            <i className="flag">{FLAG_TEXT[flag] || "ควรตรวจ"}</i>
+                          )}
+                        </button>
+                        {!photo.hidden && (
+                          <button
+                            type="button"
+                            className="more"
+                            aria-label={`ขยาย ${photo.filename}`}
+                            onClick={() => setLightboxPhotoId(photo.id)}
+                          >
+                            <IconExpand className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <section className={cardRatio > 1 ? "make wide" : "make"} aria-label="การ์ด">
+              <div className="sheet">
+                <UndoButtons {...history} />
+                <div className="live" style={{ "--ratio": cardRatio } as React.CSSProperties}>
+                  <LiveStripPreview
+                    engineUrl={ENGINE_URL}
+                    template={template}
+                    slots={slots}
+                    adjustments={adjustments}
+                    filter={tone.filter}
+                    photoLab={comparingOriginal ? DEFAULT_PHOTO_LAB : photoLab}
+                    branding={settings.branding}
+                    photosById={photosById}
+                    activeSlotIndex={activeSlotIndex}
+                    editingCropIndex={editingCropIndex}
+                    onSelectSlotTarget={(idx) =>
+                      setActiveSlotIndex((curr) => (curr === idx ? null : idx))
+                    }
+                    onEditCrop={setEditingCropIndex}
+                    onMoveSlot={handleMoveSlot}
+                    onDropPhotoToSlot={handleDropPhotoToSlot}
+                  />
+                </div>
+                {filledCount > 0 && (
+                  <button type="button" className="zoom" aria-label="ดูการ์ดเต็มจอ" onClick={() => setPreviewOpen(true)}>
+                    <IconExpand className="w-5 h-5" />
+                  </button>
+                )}
+              </div>
+
+              {editingCropIndex !== null && slots[editingCropIndex] ? (
+                <div className="panel slot">
+                  <div className="body">
+                    <SlotEditor
+                      index={editingCropIndex}
+                      count={requiredSlots}
+                      value={adjustments[editingCropIndex] ?? DEFAULT_ADJ}
+                      onChange={(adj) => handleChangeAdjustment(editingCropIndex, adj)}
+                      onMove={(to) => {
+                        handleMoveSlot(editingCropIndex, to);
+                        setEditingCropIndex(to);
+                      }}
+                      onReplace={() => {
+                        setActiveSlotIndex(editingCropIndex);
+                        setEditingCropIndex(null);
+                      }}
+                      onRemove={() => handleClearSlot(editingCropIndex)}
+                      onDone={() => setEditingCropIndex(null)}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <Tools
+                    first="color"
+                    tabs={[
+                      [
+                        "frame",
+                        "กรอบ",
+                        <>
+                          {isOperatorRole && (
+                            <div className="frames" role="group" aria-label="กรอบ">
+                              {templates.map((t) => (
+                                <button
+                                  type="button"
+                                  key={t.id}
+                                  aria-pressed={t.id === settings.activeTemplateId}
+                                  onClick={() => void saveCard({ activeTemplateId: t.id })}
+                                >
+                                  <img src={`${ENGINE_URL}${t.frameUrl}`} alt="" />
+                                  {t.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {filledCount > 0 && (
+                            <div className="row">
+                              <div className="opts" role="group" aria-label="การวางรูป">
+                                <button
+                                  type="button"
+                                  aria-pressed={!allContain}
+                                  onClick={() =>
+                                    setAdjustments((p) => p.map((a) => ({ ...a, fit: "cover" })))
+                                  }
+                                >
+                                  เต็มกรอบ
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-pressed={allContain}
+                                  onClick={() =>
+                                    setAdjustments((p) =>
+                                      p.map(() => ({ ...DEFAULT_ADJ, fit: "contain" })),
+                                    )
+                                  }
+                                >
+                                  เห็นครบทั้งรูป
+                                </button>
+                              </div>
+                              <div className="links">
+                                <button
+                                  type="button"
+                                  className="txt"
+                                  onClick={() => setEditingCropIndex(slots.findIndex(Boolean))}
+                                >
+                                  เลื่อนและซูม
+                                </button>
+                                {filledCount > 1 && (
+                                  <button
+                                    type="button"
+                                    className="txt"
+                                    onClick={handleReverseSlots}
+                                  >
+                                    สลับลำดับ
+                                  </button>
+                                )}
+                                <button type="button" className="txt" onClick={handleClearAllSlots}>
+                                  ล้างรูป
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>,
+                      ],
+                      [
+                        "color",
+                        "สี",
+                        <>
+                          <TonePicker
+                            photo={cardPhoto && `${ENGINE_URL}${cardPhoto.thumbUrl}`}
+                            value={photoFilter}
+                            onChange={setPhotoFilter}
+                          />
+                          <div>
+                            {LAB_SLIDERS.map(([key, label, max]) => (
+                              <label className="slide" key={key}>
+                                {label}
+                                <input
+                                  id={`lab-${key}`}
+                                  type="range"
+                                  min={key === "softGlow" || key === "skin" ? 0 : -max}
+                                  step={key === "skin" ? 10 : 1}
+                                  max={max}
+                                  value={photoLab[key]}
+                                  onChange={(e) =>
+                                    setPhotoLab((prev) => ({
+                                      ...prev,
+                                      [key]: Number(e.target.value),
+                                    }))
+                                  }
+                                />
+                                <span>{photoLab[key]}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <div className="opts" role="group" aria-label="ชุดปรับสี">
+                            {PHOTO_LAB_PRESETS.map((pr) => (
+                              <button
+                                key={pr.id}
+                                type="button"
+                                aria-pressed={LAB_SLIDERS.every(
+                                  ([k]) => photoLab[k] === pr.value[k],
+                                )}
+                                onClick={() => setPhotoLab({ ...pr.value })}
+                              >
+                                {pr.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="links">
+                            <button
+                              type="button"
+                              className="txt select-none"
+                              onPointerDown={() => setComparingOriginal(true)}
+                              onPointerUp={() => setComparingOriginal(false)}
+                              onPointerLeave={() => setComparingOriginal(false)}
+                              onPointerCancel={() => setComparingOriginal(false)}
+                            >
+                              กดค้างดูก่อนปรับ
+                            </button>
+                            {isOperatorRole && (
+                              <button
+                                type="button"
+                                className="txt"
+                                onClick={() => void handleSaveSettings({ photoLab })}
+                              >
+                                ใช้สีนี้ทั้งงาน
+                              </button>
+                            )}
+                          </div>
+                          {settings.activeLutId && (
+                            <p className="small mute">
+                              ใช้ไฟล์สี{" "}
+                              {luts.find((l) => l.id === settings.activeLutId)?.name ||
+                                settings.activeLutId}{" "}
+                              ตอนสร้างการ์ด ตัวอย่างบนจอนี้ยังไม่รวมไฟล์สี
+                            </p>
+                          )}
+                        </>,
+                      ],
+                      ...(isOperatorRole
+                        ? [
+                            [
+                              "text",
+                              "ข้อความ",
+                              <>
+                                <div className="two">
+                                  {cardText("title", "ชื่อบนการ์ด")}
+                                  {cardText("subtitle", "วันที่")}
+                                </div>
+                                {cardText("footerText", "ข้อความขอบคุณ")}
+                              </>,
+                            ] as [string, string, React.ReactNode],
+                          ]
+                        : []),
+                    ]}
+                  />
+                  <div className="foot">
+                    {filledCount === 0 ? (
+                      <p className="small mute">แตะรูปเพื่อทำการ์ด</p>
+                    ) : (
+                      filledCount < requiredSlots && (
+                        <p className="small mute">
+                          เลือกแล้ว {filledCount} จาก {requiredSlots} รูป ช่องที่เหลือจะใช้รูปซ้ำ
+                        </p>
+                      )
+                    )}
+
+                    {(printerReady || isCowork) && (
+                      <div className="row">
+                        {isCowork ? (
+                          <span>จำนวนพิมพ์</span>
+                        ) : (
+                          <label className="check">
+                            <input
+                              id="print-now"
+                              type="checkbox"
+                              checked={printImmediately}
+                              onChange={(e) => setPrintImmediately(e.target.checked)}
+                            />
+                            พิมพ์ด้วย
+                          </label>
+                        )}
+                        {willPrint && (
+                          <div className="count">
+                            <button
+                              type="button"
+                              aria-label="ลดจำนวน"
+                              disabled={copies <= 1}
+                              onClick={() => setCopies((c) => Math.max(1, c - 1))}
+                            >
+                              −
+                            </button>
+                            {copies} แผ่น
+                            <button
+                              type="button"
+                              aria-label="เพิ่มจำนวน"
+                              disabled={copies >= 10}
+                              onClick={() => setCopies((c) => Math.min(10, c + 1))}
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <button
                       type="button"
-                      className="txt"
-                      disabled={filledCount === 0}
-                      onClick={() => setPreviewOpen(true)}
+                      className="go"
+                      disabled={filledCount === 0 || submitting}
+                      onClick={() => void handleComposeAndPrint()}
                     >
-                      ดูก่อนพิมพ์
+                      {submitting
+                        ? "กำลังสร้าง"
+                        : needsApproval
+                          ? "ส่งให้โต๊ะหลัก"
+                          : willPrint
+                            ? "สร้าง QR และพิมพ์"
+                            : "สร้าง QR"}
                     </button>
-                    <button
-                      type="button"
-                      className="txt"
-                      aria-expanded={labOpen}
-                      onClick={() => setLabOpen((v) => !v)}
-                    >
-                      {labOpen ? "เก็บตัวเลือก" : "ปรับการ์ด"}
-                    </button>
+
+                    {!isCowork && health && !station.ok && <p className="small bad">{station.text}</p>}
                   </div>
                 </>
               )}
+            </section>
+          </div>
+        )}
 
-              {labOpen && editingCropIndex === null && (
-                <div>
-                  <div className="row">
-                    <span>{template?.name}</span>
-                    {isOperatorRole && (
-                      <button type="button" className="txt" onClick={() => openSettingsTab("frame")}>
-                        เปลี่ยนกรอบและข้อความ
+        {isWorkMode && view === "sent" && (
+          <div className="pane">
+            <div className="row">
+              <h2>ส่งแล้ว</h2>
+              <div className="links">
+                {isOperatorRole && (
+                  <button
+                    type="button"
+                    className="txt"
+                    onClick={() => switchMode("gallery", false)}
+                  >
+                    เปิดจอให้แขก
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="find">
+              <input
+                id="job-search"
+                type="search"
+                aria-label="รหัสรูป"
+                placeholder="รหัสรูป"
+                value={jobSearch}
+                onChange={(e) => setJobSearch(e.target.value)}
+              />
+              <div className="opts" role="group" aria-label="สถานะ">
+                {(
+                  [
+                    ["all", "ทั้งหมด"],
+                    ["awaiting", `รออนุมัติ${awaitingCount ? ` ${awaitingCount}` : ""}`],
+                    ["pending", `รอพิมพ์${pendingPrintCount ? ` ${pendingPrintCount}` : ""}`],
+                    ["done", "เสร็จแล้ว"],
+                    ["failed", "ไม่สำเร็จ"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={jobFilter === key}
+                    onClick={() => setJobFilter(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <ul className="list">
+              {filteredJobs.length === 0 && (
+                <li className="mute">
+                  {jobs.length ? "ไม่มีรายการในส่วนนี้" : "การ์ดที่สร้างแล้วจะอยู่ที่นี่ แตะเพื่อเปิด QR อีกครั้ง"}
+                </li>
+              )}
+              {filteredJobs.map((job) => (
+                <li key={job.id} className="job">
+                  <button
+                    type="button"
+                    className="thumb"
+                    aria-label={`เปิด QR ${job.uuid}`}
+                    onClick={() => setActiveJobId(job.id)}
+                  >
+                    <img src={`${ENGINE_URL}${job.stripFileUrl}`} alt="" loading="lazy" />
+                  </button>
+                  <div className="grow">
+                    <div>
+                      {job.uuid}{" "}
+                      <span className="small mute">{formatRelativeTime(job.createdAt)}</span>
+                    </div>
+                    <div className={job.printStatus === "failed" ? "small bad" : "small mute"}>
+                      {jobStatusText(job)} · {job.copies} แผ่น
+                      {job.createdBy === "cowork" ? " · จากผู้ช่วย" : ""}
+                      {job.printStatus === "failed" && job.errorMessage
+                        ? ` · ${job.errorMessage}`
+                        : ""}
+                    </div>
+                  </div>
+                  <div className="links">
+                    {job.printStatus === "awaiting_approval" && mode === "operator" && (
+                      <button
+                        type="button"
+                        className="go fit"
+                        onClick={() => void handleApproveJob(job.id)}
+                      >
+                        อนุมัติและพิมพ์
                       </button>
                     )}
-                  </div>
-                  {filledCount > 0 && (
-                    <div className="row">
-                      <div className="opts" role="group" aria-label="การวางรูป">
-                        <button
-                          type="button"
-                          aria-pressed={!allContain}
-                          onClick={() => setAdjustments((p) => p.map((a) => ({ ...a, fit: "cover" })))}
-                        >
-                          เต็มกรอบ
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={allContain}
-                          onClick={() =>
-                            setAdjustments((p) => p.map(() => ({ ...DEFAULT_ADJ, fit: "contain" })))
-                          }
-                        >
-                          เห็นครบทั้งรูป
-                        </button>
-                      </div>
-                      <div className="links">
-                        <button
-                          type="button"
-                          className="txt"
-                          onClick={() => setEditingCropIndex(slots.findIndex(Boolean))}
-                        >
-                          เลื่อนและซูม
-                        </button>
-                        {filledCount > 1 && (
-                          <button type="button" className="txt" onClick={handleReverseSlots}>
-                            สลับลำดับ
-                          </button>
-                        )}
-                        <button type="button" className="txt" onClick={handleClearAllSlots}>
-                          ล้างรูป
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  <div className="opts" role="group" aria-label="ชุดปรับสี">
-                    {PHOTO_LAB_PRESETS.map((pr) => (
-                      <button
-                        key={pr.id}
-                        type="button"
-                        aria-pressed={LAB_SLIDERS.every(([k]) => photoLab[k] === pr.value[k])}
-                        onClick={() => setPhotoLab({ ...pr.value })}
-                      >
-                        {pr.label}
-                      </button>
-                    ))}
-                  </div>
-                  {LAB_SLIDERS.map(([key, label, max]) => (
-                    <label className="slide" key={key}>
-                      {label}
-                      <input
-                        id={`lab-${key}`}
-                        type="range"
-                        min={key === "softGlow" ? 0 : -max}
-                        max={max}
-                        value={photoLab[key]}
-                        onChange={(e) =>
-                          setPhotoLab((prev) => ({ ...prev, [key]: Number(e.target.value) }))
-                        }
-                      />
-                      <span>{photoLab[key]}</span>
-                    </label>
-                  ))}
-                  <div className="links">
-                    <button
-                      type="button"
-                      className="txt select-none"
-                      onPointerDown={() => setComparingOriginal(true)}
-                      onPointerUp={() => setComparingOriginal(false)}
-                      onPointerLeave={() => setComparingOriginal(false)}
-                      onPointerCancel={() => setComparingOriginal(false)}
-                    >
-                      กดค้างดูก่อนปรับ
+                    <button type="button" className="txt" onClick={() => setActiveJobId(job.id)}>
+                      เปิด QR
                     </button>
-                    {isOperatorRole && (
+                    {mode === "operator" && job.printStatus !== "awaiting_approval" && (
                       <button
                         type="button"
                         className="txt"
-                        onClick={() => void handleSaveSettings({ photoLab })}
+                        onClick={() => void handleReprint(job.id)}
                       >
-                        ใช้สีนี้ทั้งงาน
+                        {job.printStatus === "failed" ? "พิมพ์อีกครั้ง" : "พิมพ์เพิ่ม"}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className={removingJobId === job.id ? "txt bad" : "txt"}
+                      onClick={() => {
+                        if (removingJobId !== job.id) return setRemovingJobId(job.id);
+                        setRemovingJobId(null);
+                        void handleArchiveJob(job.id);
+                      }}
+                    >
+                      {removingJobId === job.id ? "แตะอีกครั้งเพื่อเอาออก" : "เอาออก"}
+                    </button>
                   </div>
-                  {settings.activeLutId && (
-                    <p className="small mute">
-                      ใช้ไฟล์สี {luts.find((l) => l.id === settings.activeLutId)?.name || settings.activeLutId}{" "}
-                      ตอนสร้างการ์ด ตัวอย่างบนจอนี้ยังไม่รวมไฟล์สี
-                    </p>
-                  )}
-                </div>
-              )}
-              {!isCowork && health && !station.ok && (
-                <p className="small bad">{station.text}</p>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {isWorkMode && view === "sent" && (
-        <div className="pane">
-          <div className="row">
-            <h2>ส่งแล้ว</h2>
-            <div className="links">
-              {isOperatorRole && (
-                <button type="button" className="txt" onClick={() => switchMode("gallery", false)}>
-                  เปิดจอให้แขก
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="find">
-            <input
-              id="job-search"
-              type="search"
-              aria-label="รหัสรูป"
-              placeholder="รหัสรูป"
-              value={jobSearch}
-              onChange={(e) => setJobSearch(e.target.value)}
-            />
-            <div className="opts" role="group" aria-label="สถานะ">
-              {(
-                [
-                  ["all", "ทั้งหมด"],
-                  ["awaiting", `รออนุมัติ${awaitingCount ? ` ${awaitingCount}` : ""}`],
-                  ["pending", `รอพิมพ์${pendingPrintCount ? ` ${pendingPrintCount}` : ""}`],
-                  ["done", "เสร็จแล้ว"],
-                  ["failed", "ไม่สำเร็จ"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={jobFilter === key}
-                  onClick={() => setJobFilter(key)}
-                >
-                  {label}
-                </button>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
-          <ul className="list">
-            {filteredJobs.length === 0 && (
-              <li className="mute">
-                {jobs.length ? "ไม่มีรายการในส่วนนี้" : "การ์ดที่สร้างแล้วจะอยู่ที่นี่ แตะเพื่อเปิด QR อีกครั้ง"}
-              </li>
-            )}
-            {filteredJobs.map((job) => (
-              <li key={job.id} className="job">
-                <button
-                  type="button"
-                  className="thumb"
-                  aria-label={`เปิด QR ${job.uuid}`}
-                  onClick={() => setActiveJobId(job.id)}
-                >
-                  <img src={`${ENGINE_URL}${job.stripFileUrl}`} alt="" loading="lazy" />
-                </button>
-                <div className="grow">
-                  <div>
-                    {job.uuid} <span className="small mute">{formatRelativeTime(job.createdAt)}</span>
-                  </div>
-                  <div className={job.printStatus === "failed" ? "small bad" : "small mute"}>
-                    {jobStatusText(job)} · {job.copies} แผ่น
-                    {job.createdBy === "cowork" ? " · จากผู้ช่วย" : ""}
-                    {job.printStatus === "failed" && job.errorMessage ? ` · ${job.errorMessage}` : ""}
-                  </div>
-                </div>
-                <div className="links">
-                  {job.printStatus === "awaiting_approval" && mode === "operator" && (
-                    <button type="button" className="go fit" onClick={() => void handleApproveJob(job.id)}>
-                      อนุมัติและพิมพ์
-                    </button>
-                  )}
-                  <button type="button" className="txt" onClick={() => setActiveJobId(job.id)}>
-                    เปิด QR
-                  </button>
-                  {mode === "operator" && job.printStatus !== "awaiting_approval" && (
-                    <button type="button" className="txt" onClick={() => void handleReprint(job.id)}>
-                      {job.printStatus === "failed" ? "พิมพ์อีกครั้ง" : "พิมพ์เพิ่ม"}
-                    </button>
-                  )}
+        )}
+
+        {!isWorkMode && (
+          <div className="pane">
+            <div className="row">
+              <div>
+                <h1>{activeEvent?.name || "รูปจากงานคืนนี้"}</h1>
+                <p className="mute">แตะรูปของคุณ แล้วสแกนเพื่อบันทึก</p>
+              </div>
+              <div className="links">
+                {jobs.length > 0 && (
                   <button
                     type="button"
-                    className={removingJobId === job.id ? "txt bad" : "txt"}
+                    className="txt"
                     onClick={() => {
-                      if (removingJobId !== job.id) return setRemovingJobId(job.id);
-                      setRemovingJobId(null);
-                      void handleArchiveJob(job.id);
+                      setSpotlightIdx(0);
+                      setSpotlightOpen(true);
                     }}
                   >
-                    {removingJobId === job.id ? "แตะอีกครั้งเพื่อเอาออก" : "เอาออก"}
+                    โชว์ทีละรูป
                   </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {!isWorkMode && (
-        <div className="pane">
-          <div className="row">
-            <div>
-              <h1>{activeEvent?.name || "รูปจากงานคืนนี้"}</h1>
-              <p className="mute">แตะรูปของคุณ แล้วสแกนเพื่อบันทึก</p>
+                )}
+                {!kioskLocked && (
+                  <button
+                    type="button"
+                    className="go fit"
+                    onClick={() => switchMode("gallery", true)}
+                  >
+                    ล็อกจอให้แขกใช้
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="links">
-              {jobs.length > 0 && (
-                <button
-                  type="button"
-                  className="txt"
-                  onClick={() => {
-                    setSpotlightIdx(0);
-                    setSpotlightOpen(true);
-                  }}
-                >
-                  โชว์ทีละรูป
-                </button>
-              )}
-              {!kioskLocked && (
-                <button type="button" className="go fit" onClick={() => switchMode("gallery", true)}>
-                  ล็อกจอให้แขกใช้
-                </button>
-              )}
-            </div>
+            {jobs.length === 0 ? (
+              <div className="message" style={{ minHeight: "50dvh" }}>
+                <h2>รูปแรกกำลังจะมา</h2>
+              </div>
+            ) : (
+              <div className="wallgrid big" style={{ paddingInline: 0, marginTop: 18 }}>
+                {jobs.map((job) => (
+                  <button key={job.id} type="button" onClick={() => setActiveJobId(job.id)}>
+                    <img
+                      onLoad={markWide}
+                      src={`${ENGINE_URL}${job.stripFileUrl}`}
+                      alt={`การ์ด ${job.uuid}`}
+                      loading="lazy"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          {jobs.length === 0 ? (
-            <div className="message" style={{ minHeight: "50dvh" }}>
-              <h2>รูปแรกกำลังจะมา</h2>
-            </div>
-          ) : (
-            <div className="wallgrid" style={{ paddingInline: 0, marginTop: 18 }}>
-              {jobs.map((job) => (
-                <button key={job.id} type="button" onClick={() => setActiveJobId(job.id)}>
-                  <img src={`${ENGINE_URL}${job.stripFileUrl}`} alt={`การ์ด ${job.uuid}`} loading="lazy" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       {spotlightOpen && spotlightJob && (
         <div className="over page" role="dialog" aria-modal="true" aria-label="โชว์ทีละรูป">
           <div className="qrview">
-            <img src={`${ENGINE_URL}${spotlightJob.stripFileUrl}`} alt={`การ์ด ${spotlightJob.uuid}`} />
+            <img
+              src={`${ENGINE_URL}${spotlightJob.stripFileUrl}`}
+              alt={`การ์ด ${spotlightJob.uuid}`}
+            />
             <section>
               <h2>{activeEvent?.name || "189 Wedding Studio"}</h2>
-              <QRCodeSVG value={spotlightJob.guestUrl} size={300} level="M" fgColor="#141414" bgColor="#FFFFFF" />
+              <QRCodeSVG
+                value={spotlightJob.guestUrl}
+                size={300}
+                level="M"
+                fgColor="#141414"
+                bgColor="#FFFFFF"
+              />
               <p className="mute">สแกนเพื่อรับรูปนี้</p>
               <div className="links">
                 <button
@@ -2350,9 +2501,7 @@ export default function App() {
           engineUrl={ENGINE_URL}
           folders={activeEvent?.folders || []}
           slotPosition={
-            slots.indexOf(lightboxPhoto.id) !== -1
-              ? slots.indexOf(lightboxPhoto.id)
-              : null
+            slots.indexOf(lightboxPhoto.id) !== -1 ? slots.indexOf(lightboxPhoto.id) : null
           }
           hasPrev={lightboxIndex > 0}
           hasNext={lightboxIndex < visiblePhotos.length - 1}

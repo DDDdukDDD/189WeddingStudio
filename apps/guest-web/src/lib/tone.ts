@@ -7,6 +7,7 @@ export interface CloudPhotoLab {
   warmth: number; // -30..30
   saturation: number; // -50..50
   softGlow: number; // 0..40
+  skin: number; // 0..100
 }
 
 // Three rows of [r, g, b, offset].

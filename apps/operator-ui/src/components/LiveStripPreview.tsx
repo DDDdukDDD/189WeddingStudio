@@ -36,6 +36,12 @@ export function buildCombinedCssFilter(
   return parts.length > 0 ? parts.join(" ") : "none";
 }
 
+/** CSS can imitate tones but not skin work, so the laptop renders that. Steps of 10 keep files few. */
+export function previewSrc(engineUrl: string, photo: RawPhotoRecord, lab?: PhotoLabSettings): string {
+  const skin = Math.round((lab?.skin || 0) / 10) * 10;
+  return `${engineUrl}${photo.rawUrl}?preview=1${skin ? `&skin=${skin}` : ""}`;
+}
+
 function hasThai(str: string): boolean {
   return /[\u0E00-\u0E7F]/.test(str);
 }
@@ -281,9 +287,11 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
               {photo ? (
                 <img
                   key={photo.id}
-                  src={`${engineUrl}${photo.thumbUrl}`}
+                  src={photo.rawUrl ? previewSrc(engineUrl, photo, photoLab) : `${engineUrl}${photo.thumbUrl}`}
                   alt={photo.filename}
                   style={{
+                    // The small file shows at once; the sharp one replaces it.
+                    background: `url("${engineUrl}${photo.thumbUrl}") ${posX}% ${posY}% / ${isContain ? "contain" : "cover"} no-repeat`,
                     filter: buildCombinedCssFilter(filter, photoLab),
                     objectFit: isContain ? "contain" : "cover",
                     objectPosition: isContain ? "50% 50%" : `${posX}% ${posY}%`,

@@ -98,7 +98,6 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   }, [initialTab]);
   const [draft, setDraft] = useState<StudioSettings>(settings);
   const [eventDraft, setEventDraft] = useState<EventProfile | null>(activeEvent);
-  const [newZoneName, setNewZoneName] = useState("");
   const [uploadingMedia, setUploadingMedia] = useState<"cover" | "logo" | null>(null);
 
   const [saving, setSaving] = useState(false);
@@ -758,101 +757,6 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                           </button>
                         )}
                       </div>
-                    </div>
-                  </div>
-
-                  {/* Event Sub-folders / Zones */}
-                  <div className="sm:col-span-2 rounded-xl border border-line bg-surface-subtle/50 p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-ink">
-                        ช่วงของงาน (เช่น พิธีเช้า, ฉลองเย็น, Backdrop)
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(eventDraft.folders || []).length === 0 && (
-                        <span className="text-sm text-ink-subtle">ยังไม่มี</span>
-                      )}
-                      {(eventDraft.folders || []).map((z) => {
-                        const isActive = eventDraft.activeFolder === z;
-                        return (
-                          <span
-                            key={z}
-                            className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-sm ${
-                              isActive
-                                ? "border-accent bg-accent-soft text-accent font-medium"
-                                : "border-line bg-surface text-ink-muted"
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEventDraft({
-                                  ...eventDraft,
-                                  activeFolder: isActive ? "" : z,
-                                })
-                              }
-                              title="ตั้งเป็นโซนรับภาพใหม่เริ่มต้น"
-                            >
-                              {z}
-                              {isActive ? " • รับภาพอยู่" : ""}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEventDraft({
-                                  ...eventDraft,
-                                  folders: (eventDraft.folders || []).filter((x) => x !== z),
-                                  activeFolder:
-                                    eventDraft.activeFolder === z ? "" : eventDraft.activeFolder,
-                                })
-                              }
-                              className="text-ink-subtle hover:text-rose-600"
-                              aria-label={`ลบโซน ${z}`}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newZoneName}
-                        onChange={(e) => setNewZoneName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && newZoneName.trim()) {
-                            e.preventDefault();
-                            const name = newZoneName.trim().slice(0, 40);
-                            if (!(eventDraft.folders || []).includes(name)) {
-                              setEventDraft({
-                                ...eventDraft,
-                                folders: [...(eventDraft.folders || []), name],
-                              });
-                            }
-                            setNewZoneName("");
-                          }
-                        }}
-                        placeholder="เพิ่มโซน เช่น พิธีเช้า"
-                        className="flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const name = newZoneName.trim().slice(0, 40);
-                          if (!name) return;
-                          if (!(eventDraft.folders || []).includes(name)) {
-                            setEventDraft({
-                              ...eventDraft,
-                              folders: [...(eventDraft.folders || []), name],
-                            });
-                          }
-                          setNewZoneName("");
-                        }}
-                        className="rounded-lg border border-accent/40 bg-accent-soft text-accent px-3 py-1.5 text-xs font-medium"
-                      >
-                        + เพิ่มโซน
-                      </button>
                     </div>
                   </div>
 
