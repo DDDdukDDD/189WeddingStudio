@@ -333,6 +333,7 @@ export function StudioPage() {
   const [cleanupReport, setCleanupReport] = useState<string>("");
   const [stuName, setStuName] = useState("");
   const [stuSlug, setStuSlug] = useState("");
+  const [seedingDemo, setSeedingDemo] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -679,6 +680,29 @@ export function StudioPage() {
     await loadAdminData();
   };
 
+  const handleSeedDemo = async () => {
+    if (seedingDemo) return;
+    setSeedingDemo(true);
+    try {
+      const r = await fetch("/api/admin/seed-demo", { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        notify(d.error || "สร้างงานตัวอย่างไม่สำเร็จ");
+        return;
+      }
+      notify(`โหลดงานตัวอย่างแล้ว (${d.photosSeeded} รูป${d.stripsImported ? ` + ${d.stripsImported} สติ๊กเกอร์` : ""})`);
+      await loadEvents();
+      setActiveEventId(d.eventId || "evt-demo-nonmint");
+      await loadEventData(d.eventId || "evt-demo-nonmint");
+      if (role === "owner") await loadAdminData();
+      setTab("studio");
+    } catch {
+      notify("ไม่สามารถโหลดงานตัวอย่างได้");
+    } finally {
+      setSeedingDemo(false);
+    }
+  };
+
   // -------- Loading / Login / Setup Status Screen --------
   if (!authChecked) {
     return (
@@ -802,7 +826,7 @@ export function StudioPage() {
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 6, order: 2 }}>
+          <div className="studio-header-actions" style={{ display: "flex", alignItems: "center", gap: 6, order: 2 }}>
             <a href="/manual" target="_blank" rel="noreferrer" style={{ ...btnGhost, textDecoration: "none", padding: "6px 11px", fontSize: 12 }}>
               คู่มือ
             </a>
@@ -818,7 +842,7 @@ export function StudioPage() {
             </button>
           </div>
 
-          <div className="no-scrollbar" style={{ display: "flex", gap: 6, overflowX: "auto", order: 3, width: "100%", flexBasis: "auto" }}>
+          <div className="no-scrollbar studio-header-nav" style={{ display: "flex", gap: 6, overflowX: "auto" }}>
             {[
               ["studio", "Studio"],
               ["queue", `คิวพิมพ์${queueJobs.filter((q) => q.status === "queued").length ? ` (${queueJobs.filter((q) => q.status === "queued").length})` : ""}`],
@@ -881,9 +905,19 @@ export function StudioPage() {
                 : "กรุณาให้ Owner สร้างงานใหม่ก่อน แล้วรีเฟรชหน้านี้ครับ"}
             </p>
             {role === "owner" && (
-              <button type="button" style={btnPrimary} onClick={() => setTab("admin")}>
-                + สร้างงานแรก
-              </button>
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10, marginTop: 18 }}>
+                <button type="button" style={btnPrimary} onClick={() => setTab("admin")}>
+                  + สร้างงานแรก
+                </button>
+                <button
+                  type="button"
+                  style={{ ...btnGhost, borderColor: "#9E7C44", color: "#6C5326", background: "#FBF6EC", padding: "11px 16px" }}
+                  disabled={seedingDemo}
+                  onClick={() => void handleSeedDemo()}
+                >
+                  {seedingDemo ? "กำลังโหลด 30 รูปตัวอย่าง..." : "✦ โหลดงานตัวอย่าง (NON & MINT • 30 รูป)"}
+                </button>
+              </div>
             )}
           </div>
         ) : null}
@@ -1033,20 +1067,20 @@ export function StudioPage() {
                               {slotIdx + 1}
                             </span>
                           )}
-                          {p.origin === "bridge" && (
+                          {(p.origin === "bridge" || p.origin === "demo") && (
                             <span
                               style={{
                                 position: "absolute",
                                 left: 5,
                                 bottom: 5,
                                 fontSize: 9,
-                                background: "rgba(23,21,18,0.75)",
+                                background: p.origin === "demo" ? "rgba(158,124,68,0.88)" : "rgba(23,21,18,0.75)",
                                 color: "#FFFFFF",
                                 padding: "2px 5px",
                                 borderRadius: 5,
                               }}
                             >
-                              CAM
+                              {p.origin === "demo" ? "DEMO" : "CAM"}
                             </span>
                           )}
                         </button>
@@ -1403,6 +1437,14 @@ export function StudioPage() {
                 ))}
               </div>
               <button type="submit" style={btnPrimary}>+ สร้างงานและเริ่มอัปโหลดได้เลย</button>
+              <button
+                type="button"
+                style={{ ...btnGhost, borderColor: "#9E7C44", color: "#6C5326", background: "#FBF6EC" }}
+                disabled={seedingDemo}
+                onClick={() => void handleSeedDemo()}
+              >
+                {seedingDemo ? "กำลังโหลดงานตัวอย่าง..." : "✦ โหลด/รีเซ็ตงานตัวอย่าง (NON & MINT • 30 รูป)"}
+              </button>
             </form>
 
             {/* Phase 3: Storage Quota + Retention Cleanup */}

@@ -699,8 +699,12 @@ export async function onRequest(context: {
         width: Number(r.width || 0),
         height: Number(r.height || 0),
         origin: r.origin || "cloud",
-        url: `/api/media/${r.r2_key}`,
-        thumbUrl: `/api/media/${r.thumb_key}`,
+        url: String(r.r2_key || "").startsWith("static:")
+          ? String(r.r2_key).slice("static:".length)
+          : `/api/media/${r.r2_key}`,
+        thumbUrl: String(r.thumb_key || "").startsWith("static:")
+          ? String(r.thumb_key).slice("static:".length)
+          : `/api/media/${r.thumb_key}`,
         createdAt: r.created_at,
       }));
       return json({ photos });
@@ -786,7 +790,8 @@ export async function onRequest(context: {
         .bind(id)
         .first<{ r2_key: string; thumb_key: string }>();
       if (!row) return json({ error: "ไม่พบรูป" }, 404);
-      await env.R2.delete([row.r2_key, row.thumb_key]);
+      const delKeys = [row.r2_key, row.thumb_key].filter((k) => k && !k.startsWith("static:"));
+      if (delKeys.length > 0) await env.R2.delete(delKeys);
       await env.DB.prepare(`DELETE FROM source_photos WHERE id = ?`).bind(id).run();
       return json({ ok: true });
     }
@@ -949,7 +954,7 @@ export async function onRequest(context: {
              (SELECT COUNT(*) FROM events WHERE studio_id = ?) AS events_count,
              (SELECT COUNT(*) FROM events WHERE studio_id = ? AND expires_at IS NOT NULL AND expires_at < ?) AS expired_events,
              (SELECT COUNT(*) FROM source_photos p JOIN events e ON e.id = p.event_id WHERE e.studio_id = ?) AS photos_count,
-             (SELECT COALESCE(SUM(p.size_bytes), 0) FROM source_photos p JOIN events e ON e.id = p.event_id WHERE e.studio_id = ?) AS photos_bytes,
+             (SELECT COALESCE(SUM(p.size_bytes), 0) FROM source_photos p JOIN events e ON e.id = p.event_id WHERE e.studio_id = ? AND p.r2_key NOT LIKE 'static:%') AS photos_bytes,
              (SELECT COUNT(*) FROM strips s JOIN events e ON e.id = s.event_id WHERE e.studio_id = ? AND s.deleted_at IS NULL) AS strips_count,
              (SELECT COALESCE(SUM(s.strip_bytes + s.print_bytes), 0) FROM strips s JOIN events e ON e.id = s.event_id WHERE e.studio_id = ? AND s.deleted_at IS NULL) AS strips_bytes,
              (SELECT COUNT(*) FROM print_queue WHERE studio_id = ? AND status = 'queued') AS queued_prints`
@@ -1012,7 +1017,10 @@ export async function onRequest(context: {
 
           if (!dryRun) {
             const keys: string[] = [];
-            for (const p of pRows) keys.push(p.r2_key, p.thumb_key);
+            for (const p of pRows) {
+              if (p.r2_key && !p.r2_key.startsWith("static:")) keys.push(p.r2_key);
+              if (p.thumb_key && !p.thumb_key.startsWith("static:")) keys.push(p.thumb_key);
+            }
             for (const s of sRows) {
               if (s.strip_r2_key) keys.push(s.strip_r2_key);
               if (s.print_r2_key) keys.push(s.print_r2_key);
@@ -1038,6 +1046,128 @@ export async function onRequest(context: {
           photosDeleted: photosToDelete,
           stripsDeleted: stripsToDelete,
           freedBytes,
+        });
+      }
+
+      if (method === "POST" && subPath === "/admin/seed-demo") {
+        const DEMO_EVT_ID = "evt-demo-nonmint";
+        const DEMO_PHOTOS: Array<[string, string]> = [
+          ["ceremony_01_rod_nam_sang.jpg", "พิธีเช้า"],
+          ["ceremony_02_ring_exchange.jpg", "พิธีเช้า"],
+          ["ceremony_03_wai_garlands.jpg", "พิธีเช้า"],
+          ["ceremony_04_parents_blessing.jpg", "พิธีเช้า"],
+          ["ceremony_05_petal_aisle.jpg", "พิธีเช้า"],
+          ["ceremony_06_jasmine_portrait.jpg", "พิธีเช้า"],
+          ["editorial_01_bride_solo.jpg", "พิธีเช้า"],
+          ["editorial_02_groom_solo.jpg", "พิธีเช้า"],
+          ["editorial_03_wedding_rings.jpg", "พิธีเช้า"],
+          ["editorial_04_forehead_golden.jpg", "พิธีเช้า"],
+          ["editorial_05_floral_arch.jpg", "พิธีเช้า"],
+          ["editorial_06_garden_walk.jpg", "พิธีเช้า"],
+          ["backdrop_01_couple_classic.jpg", "Backdrop"],
+          ["backdrop_02_couple_heart.jpg", "Backdrop"],
+          ["backdrop_03_family_four.jpg", "Backdrop"],
+          ["backdrop_04_bridesmaids.jpg", "Backdrop"],
+          ["backdrop_05_groomsmen.jpg", "Backdrop"],
+          ["backdrop_06_besties_trio.jpg", "Backdrop"],
+          ["reception_01_sparkler_entrance.jpg", "ฉลองเย็น"],
+          ["reception_02_cake_cutting.jpg", "ฉลองเย็น"],
+          ["reception_03_champagne_tower.jpg", "ฉลองเย็น"],
+          ["reception_04_first_dance.jpg", "ฉลองเย็น"],
+          ["reception_05_bouquet_toss.jpg", "ฉลองเย็น"],
+          ["reception_06_toast_table.jpg", "ฉลองเย็น"],
+          ["afterparty_01_sunglasses.jpg", "After-Party"],
+          ["afterparty_02_friends_toast.jpg", "After-Party"],
+          ["afterparty_03_trio_peace.jpg", "After-Party"],
+          ["afterparty_04_dance_floor.jpg", "After-Party"],
+          ["afterparty_05_grandparents.jpg", "After-Party"],
+          ["afterparty_06_sunset_veil_kiss.jpg", "After-Party"],
+        ];
+
+        // Pull cover & 6 real wedding strips from existing R2 album if present
+        let coverKey: string | null = null;
+        let importedStrips = 0;
+        let existingAlbumItems: Array<{ uuid: string; folder?: string; createdAt?: string }> = [];
+        try {
+          const albObj = await env.R2.get("albums/evt-a4f16ebd.json");
+          if (albObj) {
+            const alb = JSON.parse(new TextDecoder().decode(await albObj.arrayBuffer())) as any;
+            const pub = r2Base(env);
+            if (alb.coverUrl && pub && String(alb.coverUrl).startsWith(pub + "/")) {
+              coverKey = String(alb.coverUrl).slice(pub.length + 1);
+            }
+            if (Array.isArray(alb.items)) existingAlbumItems = alb.items;
+          }
+        } catch {}
+
+        await env.DB.prepare(
+          `INSERT OR IGNORE INTO events
+             (id, studio_id, name, date_text, studio_credit, theme_accent, template_id, folders_json, show_custom_text, title, subtitle, footer_text, watermark_enabled, pdpa_enabled, cover_key, retention_days, expires_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1, 1, ?, 0, NULL, ?)`
+        )
+          .bind(
+            DEMO_EVT_ID,
+            session.studioId,
+            "NON & MINT — Wedding Day (ตัวอย่าง)",
+            "20.12.2026",
+            "189 Wedding Studio",
+            "#9E7C44",
+            "postcard-signature",
+            JSON.stringify(["พิธีเช้า", "Backdrop", "ฉลองเย็น", "After-Party"]),
+            "NON & MINT",
+            "20 . 12 . 2026",
+            "ขอบคุณที่มาร่วมยินดีในวันสำคัญของเรา",
+            coverKey,
+            nowIso()
+          )
+          .run();
+
+        for (let i = 0; i < DEMO_PHOTOS.length; i++) {
+          const [fname, zone] = DEMO_PHOTOS[i];
+          const pid = `ph-demo-${String(i + 1).padStart(2, "0")}`;
+          const ts = new Date(Date.now() - (DEMO_PHOTOS.length - i) * 1000).toISOString();
+          await env.DB.prepare(
+            `INSERT OR IGNORE INTO source_photos (id, event_id, folder, r2_key, thumb_key, filename, size_bytes, width, height, origin, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 1200, 900, 'demo', ?)`
+          )
+            .bind(
+              pid,
+              DEMO_EVT_ID,
+              zone,
+              `static:/demo-photos/${fname}`,
+              `static:/demo-photos/thumbs/${fname}`,
+              fname,
+              ts
+            )
+            .run();
+        }
+
+        for (const item of existingAlbumItems) {
+          if (!item?.uuid) continue;
+          const sid = `str-demo-${sanitizeId(item.uuid)}`;
+          const res = await env.DB.prepare(
+            `INSERT OR IGNORE INTO strips (id, uuid, event_id, template_id, folder, strip_r2_key, meta_r2_key, strip_bytes, print_bytes, filter, created_at)
+             VALUES (?, ?, ?, 'postcard-signature', ?, ?, ?, 0, 0, 'original', ?)`
+          )
+            .bind(
+              sid,
+              sanitizeId(item.uuid),
+              DEMO_EVT_ID,
+              String(item.folder || "Backdrop"),
+              `strips/${sanitizeId(item.uuid)}.jpg`,
+              `meta/${sanitizeId(item.uuid)}.json`,
+              item.createdAt || nowIso()
+            )
+            .run();
+          if ((res.meta?.changes ?? 0) > 0) importedStrips++;
+        }
+
+        await syncAlbumToR2(env, DEMO_EVT_ID);
+        return json({
+          ok: true,
+          eventId: DEMO_EVT_ID,
+          photosSeeded: DEMO_PHOTOS.length,
+          stripsImported: importedStrips,
         });
       }
 

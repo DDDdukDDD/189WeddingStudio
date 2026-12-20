@@ -48,6 +48,11 @@
       h1, h2 { text-wrap: balance; }
       .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
       .no-scrollbar::-webkit-scrollbar { display: none; }
+      .studio-header-nav { order: 3; width: 100%; justify-content: flex-start; }
+      @media (min-width: 768px) {
+        .studio-header-nav { order: 2; width: auto; justify-content: center; }
+        .studio-header-actions { order: 3 !important; }
+      }
       @media print {
         .no-print { display: none !important; }
         body { background: #FFFFFF !important; }

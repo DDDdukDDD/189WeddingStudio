@@ -1,0 +1,212 @@
+[
+  {
+    "name": "ceremony_01_rod_nam_sang.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 112948
+  },
+  {
+    "name": "ceremony_02_ring_exchange.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 118463
+  },
+  {
+    "name": "ceremony_03_wai_garlands.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 139038
+  },
+  {
+    "name": "ceremony_04_parents_blessing.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 121282
+  },
+  {
+    "name": "ceremony_05_petal_aisle.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 137200
+  },
+  {
+    "name": "ceremony_06_jasmine_portrait.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 101499
+  },
+  {
+    "name": "backdrop_01_couple_classic.jpg",
+    "zone": "Backdrop",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 99105
+  },
+  {
+    "name": "backdrop_02_couple_heart.jpg",
+    "zone": "Backdrop",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 99827
+  },
+  {
+    "name": "backdrop_03_family_four.jpg",
+    "zone": "Backdrop",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 106761
+  },
+  {
+    "name": "backdrop_04_bridesmaids.jpg",
+    "zone": "Backdrop",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 120340
+  },
+  {
+    "name": "backdrop_05_groomsmen.jpg",
+    "zone": "Backdrop",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 104653
+  },
+  {
+    "name": "backdrop_06_besties_trio.jpg",
+    "zone": "Backdrop",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 109268
+  },
+  {
+    "name": "reception_01_sparkler_entrance.jpg",
+    "zone": "ฉลองเย็น",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 120075
+  },
+  {
+    "name": "reception_02_cake_cutting.jpg",
+    "zone": "ฉลองเย็น",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 111045
+  },
+  {
+    "name": "reception_03_champagne_tower.jpg",
+    "zone": "ฉลองเย็น",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 111257
+  },
+  {
+    "name": "reception_04_first_dance.jpg",
+    "zone": "ฉลองเย็น",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 121050
+  },
+  {
+    "name": "reception_05_bouquet_toss.jpg",
+    "zone": "ฉลองเย็น",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 108607
+  },
+  {
+    "name": "reception_06_toast_table.jpg",
+    "zone": "ฉลองเย็น",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 112816
+  },
+  {
+    "name": "editorial_01_bride_solo.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 70906
+  },
+  {
+    "name": "editorial_02_groom_solo.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 64647
+  },
+  {
+    "name": "editorial_03_wedding_rings.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 68461
+  },
+  {
+    "name": "editorial_04_forehead_golden.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 80856
+  },
+  {
+    "name": "editorial_05_floral_arch.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 133068
+  },
+  {
+    "name": "editorial_06_garden_walk.jpg",
+    "zone": "พิธีเช้า",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 99404
+  },
+  {
+    "name": "afterparty_01_sunglasses.jpg",
+    "zone": "After-Party",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 135491
+  },
+  {
+    "name": "afterparty_02_friends_toast.jpg",
+    "zone": "After-Party",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 109627
+  },
+  {
+    "name": "afterparty_03_trio_peace.jpg",
+    "zone": "After-Party",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 114250
+  },
+  {
+    "name": "afterparty_04_dance_floor.jpg",
+    "zone": "After-Party",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 129641
+  },
+  {
+    "name": "afterparty_05_grandparents.jpg",
+    "zone": "After-Party",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 109241
+  },
+  {
+    "name": "afterparty_06_sunset_veil_kiss.jpg",
+    "zone": "After-Party",
+    "width": 1200,
+    "height": 1009,
+    "sizeBytes": 93173
+  }
+]
