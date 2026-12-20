@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { CloudAlbum } from "./CloudAlbum";
+import { ManualPage } from "./ManualPage";
 
 const R2_PUBLIC_URL = (import.meta.env.VITE_R2_PUBLIC_URL || "").replace(/\/+$/, "");
 
@@ -112,6 +113,10 @@ export default function App() {
       setSaving(false);
     }
   };
+
+  if (/^\/(manual|guide)(\/|$)/.test(window.location.pathname)) {
+    return <ManualPage />;
+  }
 
   if (albumMatch) {
     return <CloudAlbum r2PublicUrl={R2_PUBLIC_URL} eventId={albumMatch[1]} />;
@@ -249,6 +254,20 @@ export default function App() {
           >
             ดูอัลบั้มภาพรวมงานล่าสุด
           </a>
+          <div style={{ marginTop: 16 }}>
+            <a
+              href="/manual"
+              style={{
+                fontSize: 11.5,
+                color: "#8A8479",
+                textDecoration: "none",
+                borderBottom: "1px solid #E2D9C9",
+                paddingBottom: 1,
+              }}
+            >
+              คู่มือปฏิบัติการสำหรับทีมงาน
+            </a>
+          </div>
         </div>
       </div>
     );

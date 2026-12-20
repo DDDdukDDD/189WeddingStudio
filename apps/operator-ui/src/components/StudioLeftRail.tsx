@@ -146,8 +146,33 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
         </nav>
       </div>
 
-      {/* Live Mini Status Card (Cloud R2, Paper Roll, FTP) */}
-      <button
+      <div className="space-y-2.5">
+        <a
+          href="https://189weddingstudio.pages.dev/manual"
+          target="_blank"
+          rel="noreferrer"
+          title={collapsed ? "คู่มือช่างภาพ (เปิดหน้าใหม่)" : undefined}
+          className={`w-full flex items-center rounded-xl border border-line/75 bg-surface/60 hover:bg-surface hover:border-accent/45 text-ink-muted hover:text-ink transition ${
+            collapsed ? "justify-center h-9" : "justify-center gap-1.5 px-3 py-2 text-[11.5px] font-medium"
+          }`}
+        >
+          <svg
+            className="w-3.5 h-3.5 shrink-0 text-accent"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+          </svg>
+          {!collapsed && <span>คู่มือช่างภาพ</span>}
+        </a>
+
+        {/* Live Mini Status Card (Cloud R2, Paper Roll, FTP) */}
+        <button
         type="button"
         onClick={() => onSelect("sync")}
         className={`w-full rounded-2xl border border-line/85 bg-surface/90 hover:border-accent/45 shadow-sm transition-all text-left ${
@@ -217,6 +242,7 @@ export const StudioLeftRail: React.FC<StudioLeftRailProps> = ({
           </>
         )}
       </button>
+      </div>
     </aside>
   );
 };
