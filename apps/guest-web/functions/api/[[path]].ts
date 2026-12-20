@@ -681,6 +681,51 @@ export async function onRequest(context: {
       return json({ event: mapEvent(updated, env) });
     }
 
+    if (method === "DELETE" && eventPatchMatch) {
+      if (session.role !== "owner") {
+        return json({ error: "เฉพาะ Owner เท่านั้นที่ลบงานได้" }, 403);
+      }
+      const id = sanitizeId(eventPatchMatch[1]);
+      const existing = await env.DB.prepare(
+        `SELECT id FROM events WHERE id = ? AND studio_id = ?`
+      )
+        .bind(id, session.studioId)
+        .first<{ id: string }>();
+      if (!existing) return json({ error: "ไม่พบงานนี้" }, 404);
+      const ph = await env.DB.prepare(
+        `SELECT r2_key, thumb_key FROM source_photos WHERE event_id = ?`
+      )
+        .bind(id)
+        .all<{ r2_key: string; thumb_key: string }>();
+      const st = await env.DB.prepare(
+        `SELECT strip_r2_key, print_r2_key, meta_r2_key FROM strips WHERE event_id = ?`
+      )
+        .bind(id)
+        .all<{ strip_r2_key: string; print_r2_key: string | null; meta_r2_key: string }>();
+      // Skip deleting shared R2 demo strips imported from evt-a4f16ebd
+      const isDemo = id === "evt-demo-nonmint";
+      const keys: string[] = [];
+      for (const p of ph.results || []) {
+        if (p.r2_key && !p.r2_key.startsWith("static:")) keys.push(p.r2_key);
+        if (p.thumb_key && !p.thumb_key.startsWith("static:")) keys.push(p.thumb_key);
+      }
+      if (!isDemo) {
+        for (const s of st.results || []) {
+          if (s.strip_r2_key) keys.push(s.strip_r2_key);
+          if (s.print_r2_key) keys.push(s.print_r2_key);
+          if (s.meta_r2_key) keys.push(s.meta_r2_key);
+        }
+      }
+      for (let i = 0; i < keys.length; i += 100) {
+        await env.R2.delete(keys.slice(i, i + 100));
+      }
+      await env.DB.prepare(`DELETE FROM source_photos WHERE event_id = ?`).bind(id).run();
+      await env.DB.prepare(`DELETE FROM strips WHERE event_id = ?`).bind(id).run();
+      await env.DB.prepare(`DELETE FROM print_queue WHERE event_id = ?`).bind(id).run();
+      await env.DB.prepare(`DELETE FROM events WHERE id = ? AND studio_id = ?`).bind(id, session.studioId).run();
+      return json({ ok: true, deletedId: id });
+    }
+
     // -------- Source Photos --------
     const evtPhotosMatch = subPath.match(/^\/events\/([^/]+)\/photos$/);
     if (method === "GET" && evtPhotosMatch) {
