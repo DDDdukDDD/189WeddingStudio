@@ -182,7 +182,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
       await onCreateEvent({
         name: newEventName.trim(),
         dateText: newEventDate.trim(),
-        studioCredit: eventDraft?.studioCredit || "Backdrop Studio",
+        studioCredit: eventDraft?.studioCredit || "189 Wedding Studio",
       });
       setNewEventName("");
     } finally {

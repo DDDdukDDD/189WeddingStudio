@@ -3,44 +3,46 @@
 @tailwind utilities;
 
 :root {
-  --bg: #F6F4EF;
+  --bg: #F9F7F3;
   --surface: #FFFFFF;
-  --surface-subtle: #EFECE5;
+  --surface-subtle: #F2EEE6;
   --surface-elevated: #FFFFFF;
-  --border: #E4DFD5;
-  --border-strong: #CEC6B7;
-  --text: #1A1917;
-  --text-muted: #6E6A63;
-  --text-subtle: #9A948A;
-  --accent: #A68449;
-  --accent-soft: #F3EDE1;
-  --ink-btn: #1A1917;
-  --ink-btn-hover: #302D28;
+  --border: #E8E2D7;
+  --border-strong: #D1C8B7;
+  --text: #171512;
+  --text-muted: #6A645B;
+  --text-subtle: #9A9286;
+  --accent: #9E7C44;
+  --accent-soft: #F4EFE4;
+  --ink-btn: #171512;
+  --ink-btn-hover: #2C2822;
   --ink-btn-text: #FAF8F4;
-  --shadow-card: 0 1px 2px rgba(26, 25, 23, 0.04), 0 8px 24px rgba(26, 25, 23, 0.03);
-  --shadow-strip: 0 16px 40px rgba(26, 25, 23, 0.12), 0 2px 6px rgba(26, 25, 23, 0.06);
-  --shadow-modal: 0 32px 80px rgba(15, 14, 12, 0.24), 0 4px 16px rgba(15, 14, 12, 0.08);
+  --ambient-glow: radial-gradient(ellipse 80% 38% at 50% -10%, rgba(158, 124, 68, 0.08), transparent 70%);
+  --shadow-card: 0 1px 2px rgba(23, 21, 18, 0.03), 0 10px 30px rgba(23, 21, 18, 0.035);
+  --shadow-strip: 0 22px 48px rgba(23, 21, 18, 0.13), 0 4px 10px rgba(23, 21, 18, 0.05);
+  --shadow-modal: 0 36px 90px rgba(15, 13, 10, 0.22), 0 6px 20px rgba(15, 13, 10, 0.07);
   color-scheme: light;
 }
 
 .dark {
-  --bg: #0F0F0E;
-  --surface: #181715;
-  --surface-subtle: #22211E;
-  --surface-elevated: #1E1D1A;
-  --border: #2C2A26;
-  --border-strong: #423E38;
-  --text: #F5F2EB;
-  --text-muted: #A6A095;
-  --text-subtle: #787268;
-  --accent: #D1B274;
-  --accent-soft: #2A241A;
-  --ink-btn: #F5F2EB;
+  --bg: #0B0A09;
+  --surface: #131210;
+  --surface-subtle: #1B1916;
+  --surface-elevated: #171613;
+  --border: #26231F;
+  --border-strong: #3C3730;
+  --text: #F6F2EA;
+  --text-muted: #A69F93;
+  --text-subtle: #746E64;
+  --accent: #CEAE72;
+  --accent-soft: #221D15;
+  --ink-btn: #F5F1E8;
   --ink-btn-hover: #FFFFFF;
-  --ink-btn-text: #141311;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px rgba(0, 0, 0, 0.22);
-  --shadow-strip: 0 18px 44px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
-  --shadow-modal: 0 32px 90px rgba(0, 0, 0, 0.65), 0 4px 20px rgba(0, 0, 0, 0.4);
+  --ink-btn-text: #12110F;
+  --ambient-glow: radial-gradient(ellipse 80% 42% at 50% -12%, rgba(206, 174, 114, 0.09), transparent 70%);
+  --shadow-card: 0 1px 0 rgba(255, 248, 232, 0.035) inset, 0 14px 36px rgba(0, 0, 0, 0.32);
+  --shadow-strip: 0 24px 56px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-modal: 0 36px 100px rgba(0, 0, 0, 0.72), 0 6px 24px rgba(0, 0, 0, 0.42);
   color-scheme: dark;
 }
 
@@ -49,14 +51,42 @@
     background-color: var(--bg);
     color: var(--text);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    transition: background-color 0.25s ease, color 0.25s ease;
+    transition: background-color 0.3s ease, color 0.3s ease;
   }
 
   body {
     background-color: var(--bg);
+    background-image: var(--ambient-glow);
+    background-attachment: fixed;
     color: var(--text);
     overflow-x: hidden;
   }
+}
+
+.hairline-gold {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(158, 124, 68, 0.38) 50%,
+    transparent 100%
+  );
+}
+
+.dark .hairline-gold {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(206, 174, 114, 0.35) 50%,
+    transparent 100%
+  );
+}
+
+.monogram-seal {
+  box-shadow: 0 0 0 1px rgba(158, 124, 68, 0.22) inset, 0 4px 14px rgba(158, 124, 68, 0.08);
+}
+
+.dark .monogram-seal {
+  box-shadow: 0 0 0 1px rgba(206, 174, 114, 0.24) inset, 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
 .shadow-card {

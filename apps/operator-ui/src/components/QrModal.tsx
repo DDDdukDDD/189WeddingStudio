@@ -109,34 +109,45 @@ export const QrModal: React.FC<QrModalProps> = ({
         </button>
 
         {/* Left: Keepsake Photo Strip */}
-        <div className="md:col-span-5 bg-surface-subtle p-6 sm:p-8 flex items-center justify-center border-b md:border-b-0 md:border-r border-line">
-          <img
-            src={`${engineUrl}${job.stripFileUrl}`}
-            alt={`Photo strip ${job.uuid}`}
-            className="max-h-[58vh] md:max-h-[72vh] w-auto rounded-[6px] shadow-strip transition-transform duration-300 ease-studio hover:scale-[1.015]"
-          />
+        <div className="md:col-span-5 bg-surface-subtle/80 p-6 sm:p-9 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-line">
+          <div className="p-2 rounded-lg bg-white/80 dark:bg-surface/70 border border-line/80 shadow-strip">
+            <img
+              src={`${engineUrl}${job.stripFileUrl}`}
+              alt={`Photo strip ${job.uuid}`}
+              className="max-h-[56vh] md:max-h-[68vh] w-auto rounded-[3px] transition-transform duration-300 ease-studio hover:scale-[1.012]"
+            />
+          </div>
+          <span className="mt-4 text-[9.5px] uppercase tracking-[0.28em] text-ink-subtle">
+            189 Wedding Studio
+          </span>
         </div>
 
         {/* Right: QR Code & Actions */}
-        <div className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-center items-center text-center">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
-            Scan to Save
-          </span>
-          <h3 className="font-sans text-2xl sm:text-[26px] font-semibold text-ink leading-snug mt-1.5 text-balance">
+        <div className="md:col-span-7 p-6 sm:p-9 flex flex-col justify-center items-center text-center">
+          <div className="inline-flex items-center gap-2.5 text-[10px] font-medium uppercase tracking-[0.28em] text-accent">
+            <span className="h-px w-5 bg-accent/55" />
+            <span>Scan to Save</span>
+            <span className="h-px w-5 bg-accent/55" />
+          </div>
+          <h3 className="font-sans text-2xl sm:text-[25px] font-medium text-ink leading-snug mt-2.5 text-balance tracking-tight">
             {mode === "gallery" || kioskLocked
               ? "เก็บภาพความทรงจำนี้ไว้"
               : "สแกน QR Code เพื่อดาวน์โหลด"}
           </h3>
-          <p className="text-sm text-ink-muted mt-1.5 max-w-xs">
+          <p className="text-[13px] font-light text-ink-muted mt-1.5 max-w-xs">
             เปิดกล้องมือถือสแกนเพื่อบันทึกรูปลงเครื่อง รองรับทั้ง iOS, Android และ LINE
           </p>
 
-          <div className="mt-6 p-4 rounded-2xl bg-white border border-[#E4DFD5] shadow-sm">
+          <div className="relative mt-6 p-4 rounded-xl bg-white border border-accent/30 shadow-card">
+            <span className="pointer-events-none absolute -top-1.5 -left-1.5 w-3.5 h-3.5 border-t border-l border-accent/70 rounded-tl-sm" />
+            <span className="pointer-events-none absolute -top-1.5 -right-1.5 w-3.5 h-3.5 border-t border-r border-accent/70 rounded-tr-sm" />
+            <span className="pointer-events-none absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 border-b border-l border-accent/70 rounded-bl-sm" />
+            <span className="pointer-events-none absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 border-b border-r border-accent/70 rounded-br-sm" />
             <QRCodeSVG
               value={job.guestUrl}
-              size={200}
+              size={196}
               level="M"
-              fgColor="#1A1917"
+              fgColor="#171512"
               bgColor="#FFFFFF"
             />
           </div>
@@ -208,7 +219,7 @@ export const QrModal: React.FC<QrModalProps> = ({
               </a>
               <a
                 href={`${engineUrl}${job.stripFileUrl}`}
-                download={`wedding_strip_${job.uuid}.jpg`}
+                download={`189_wedding_strip_${job.uuid}.jpg`}
                 className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-line bg-surface hover:bg-surface-subtle text-sm font-medium text-ink transition"
                 title="ดาวน์โหลดไฟล์ strip"
               >

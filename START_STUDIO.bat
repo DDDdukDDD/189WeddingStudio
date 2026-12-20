@@ -1,10 +1,10 @@
 @echo off
 setlocal
-title Backdrop Studio Launcher
+title 189 Wedding Studio Launcher
 cd /d "%~dp0"
 
 echo ====================================================
-echo   Backdrop Studio - Production Launcher
+echo   189 Wedding Studio - Production Launcher
 echo ====================================================
 echo.
 
@@ -46,10 +46,10 @@ if not exist "apps\operator-ui\dist\index.html" (
 set "APPDIR=%CD%"
 
 echo [1/2] Starting Local Engine on port 3001 ...
-start "Backdrop Engine 3001" /D "%APPDIR%" cmd /k "node apps\local-engine\dist\server.js"
+start "189 Wedding Studio Engine 3001" /D "%APPDIR%" cmd /k "node apps\local-engine\dist\server.js"
 
 echo [2/2] Starting Operator UI on port 5173 ...
-start "Backdrop UI 5173" /D "%APPDIR%" cmd /k "npm --workspace=apps/operator-ui run preview -- --host --port 5173 --strictPort"
+start "189 Wedding Studio UI 5173" /D "%APPDIR%" cmd /k "npm --workspace=apps/operator-ui run preview -- --host --port 5173 --strictPort"
 
 echo.
 echo Waiting 3 seconds for servers to start...

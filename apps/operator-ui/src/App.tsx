@@ -1032,22 +1032,25 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink pb-20 lg:pb-0">
-      {/* Sticky Responsive Header */}
-      <header className="sticky top-0 z-30 h-14 sm:h-16 border-b border-line bg-canvas/85 backdrop-blur-xl px-3 sm:px-6 flex items-center justify-between gap-2">
+      {/* Sticky Minimal Luxury Header */}
+      <header className="relative sticky top-0 z-30 h-14 sm:h-[68px] border-b border-line/80 bg-canvas/88 backdrop-blur-2xl px-3 sm:px-7 flex items-center justify-between gap-2">
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px hairline-gold" />
         <button
           type="button"
           onClick={() => !kioskLocked && switchMode("operator")}
-          className="flex items-center gap-2 shrink-0 min-w-0"
+          className="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0 group"
         >
-          <span className="w-8 h-8 rounded-xl bg-accent-soft border border-accent/25 text-accent flex items-center justify-center shrink-0">
-            <IconFrameMark className="w-4 h-4" />
+          <span className="monogram-seal w-9 h-9 rounded-xl bg-surface/90 border border-accent/35 text-accent flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
+            <span className="font-serif text-[15px] font-semibold tracking-tight leading-none">
+              189
+            </span>
           </span>
-          <div className="hidden sm:block text-left leading-none min-w-0">
-            <div className="font-serif text-[21px] font-semibold tracking-tight text-ink truncate">
-              Backdrop Studio
+          <div className="hidden sm:flex flex-col text-left leading-none min-w-0">
+            <div className="font-serif text-[20px] font-medium tracking-[0.02em] text-ink truncate">
+              189 Wedding Studio
             </div>
-            <div className="text-[10px] tracking-[0.14em] uppercase text-ink-subtle mt-0.5 truncate max-w-[180px]">
-              {activeEvent?.name || template?.name || "Wedding Atelier"}
+            <div className="text-[9.5px] tracking-[0.26em] uppercase text-accent/90 mt-1 truncate max-w-[210px]">
+              {activeEvent?.name || template?.name || "Bespoke Photobooth"}
             </div>
           </div>
         </button>
@@ -1055,7 +1058,7 @@ export default function App() {
         {/* Center: Mode Switcher */}
         {!kioskLocked && (
           <nav
-            className="inline-flex items-center rounded-full bg-surface-subtle border border-line p-0.5 text-[11px] sm:text-xs"
+            className="inline-flex items-center rounded-full bg-surface-subtle/80 border border-line p-0.5 text-[11px] sm:text-xs tracking-[0.02em]"
             aria-label="สลับโหมดหน้าจอ"
           >
             {(
@@ -1069,9 +1072,9 @@ export default function App() {
                 key={m}
                 type="button"
                 onClick={() => switchMode(m, false)}
-                className={`rounded-full px-2.5 sm:px-3.5 py-1.5 font-medium transition-all ${
+                className={`rounded-full px-3 sm:px-4 py-1.5 font-medium transition-all duration-200 ${
                   mode === m
-                    ? "bg-surface text-ink shadow-sm border border-line/60"
+                    ? "bg-surface text-ink shadow-sm border border-accent/30"
                     : "text-ink-muted hover:text-ink border border-transparent"
                 }`}
               >
@@ -1430,12 +1433,12 @@ export default function App() {
                       }}
                       onClick={() => !photo.hidden && togglePhotoSelection(photo.id)}
                       onDoubleClick={() => setLightboxPhotoId(photo.id)}
-                      className={`group relative cursor-pointer overflow-hidden rounded-2xl border bg-surface transition-all duration-200 animate-fade-up ${
+                      className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-surface transition-all duration-300 ease-studio animate-fade-up ${
                         photo.hidden
                           ? "opacity-45 border-dashed border-line-strong"
                           : isSelected
-                          ? "border-accent ring-2 ring-accent/35 shadow-card -translate-y-0.5"
-                          : "border-line hover:border-line-strong hover:shadow-card"
+                          ? "border-accent/80 ring-1 ring-accent/45 shadow-card -translate-y-0.5"
+                          : "border-line hover:border-accent/40 hover:shadow-card"
                       }`}
                     >
                       <div className="aspect-[4/3] overflow-hidden bg-surface-subtle relative">
@@ -1542,14 +1545,16 @@ export default function App() {
                 : "hidden lg:flex"
             } lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 flex-col gap-4`}
           >
-            <div className="rounded-3xl bg-surface border border-line shadow-card overflow-hidden">
+            <div className="rounded-2xl bg-surface border border-line/90 shadow-card overflow-hidden">
               {/* Desktop tabs */}
-              <div className="hidden lg:flex px-4 pt-4 pb-3 border-b border-line items-center gap-1">
+              <div className="hidden lg:flex px-4 pt-3.5 border-b border-line/80 items-center gap-4">
                 <button
                   type="button"
                   onClick={() => setPanelTab("compose")}
-                  className={`flex-1 rounded-xl py-2 text-xs font-semibold transition ${
-                    panelTab === "compose" ? "bg-surface-subtle text-ink" : "text-ink-muted hover:text-ink"
+                  className={`flex-1 pb-3 text-[12px] tracking-[0.02em] font-medium border-b-2 transition-all ${
+                    panelTab === "compose"
+                      ? "border-accent text-ink"
+                      : "border-transparent text-ink-muted hover:text-ink"
                   }`}
                 >
                   จัดกรอบ &amp; พิมพ์
@@ -1557,12 +1562,14 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setPanelTab("queue")}
-                  className={`flex-1 rounded-xl py-2 text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${
-                    panelTab === "queue" ? "bg-surface-subtle text-ink" : "text-ink-muted hover:text-ink"
+                  className={`flex-1 pb-3 text-[12px] tracking-[0.02em] font-medium border-b-2 transition-all inline-flex items-center justify-center gap-1.5 ${
+                    panelTab === "queue"
+                      ? "border-accent text-ink"
+                      : "border-transparent text-ink-muted hover:text-ink"
                   }`}
                 >
                   <span>คิวพิมพ์</span>
-                  <span className="rounded-full bg-surface border border-line px-1.5 py-0 text-[10px] tabular-nums text-ink-muted">
+                  <span className="rounded-full bg-surface-subtle border border-line px-1.5 py-0 text-[10px] tabular-nums text-ink-muted">
                     {jobs.length}
                   </span>
                   {(awaitingCount > 0 || pendingPrintCount > 0) && (
@@ -1876,7 +1883,7 @@ export default function App() {
                       type="button"
                       disabled={filledCount === 0 || submitting}
                       onClick={() => setPreviewOpen(true)}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-line bg-surface hover:bg-surface-subtle disabled:opacity-35 py-2.5 text-xs font-semibold text-ink"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-line hover:border-accent/50 bg-surface hover:bg-accent-soft/40 disabled:opacity-35 py-2.5 text-xs font-medium tracking-[0.02em] text-ink transition-all duration-200"
                     >
                       <IconEye className="w-4 h-4" />
                       พรีวิวก่อนพิมพ์
@@ -1886,7 +1893,7 @@ export default function App() {
                       type="button"
                       disabled={filledCount === 0 || submitting}
                       onClick={handleComposeAndPrint}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-btn-primary hover:bg-btn-primary-hover disabled:opacity-35 py-3.5 text-sm font-semibold text-btn-primary-text shadow-sm active:scale-[0.985]"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-btn-primary hover:bg-btn-primary-hover disabled:opacity-35 py-3.5 text-[13.5px] font-medium tracking-[0.03em] text-btn-primary-text shadow-card hover:shadow-strip transition-all duration-200 active:scale-[0.988]"
                     >
                       {submitting ? (
                         <>
@@ -2101,16 +2108,18 @@ export default function App() {
       ) : (
         /* ==================== IPAD SHARING STATION ==================== */
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 py-6 sm:py-10">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 sm:mb-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-8 sm:mb-12 pb-6 border-b border-line/70">
             <div>
-              <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-accent">
-                <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-                Photo Sharing Station
+              <div className="inline-flex items-center gap-2.5 text-[10px] font-medium uppercase tracking-[0.28em] text-accent">
+                <span className="h-px w-5 bg-accent/60" />
+                <span>189 Wedding Studio</span>
+                <span className="w-1 h-1 rounded-full bg-accent animate-pulse" />
+                <span>Gallery</span>
               </div>
-              <h1 className="font-serif text-3xl sm:text-5xl font-medium tracking-tight text-ink mt-1">
+              <h1 className="font-serif text-4xl sm:text-5xl font-normal tracking-[0.01em] text-ink mt-2">
                 {activeEvent?.name || "Memories from Tonight"}
               </h1>
-              <p className="text-sm text-ink-muted mt-1">
+              <p className="text-[13px] text-ink-muted mt-1.5 font-light">
                 แตะที่ภาพของคุณเพื่อสแกน QR Code บันทึกลงมือถือได้ทันที
               </p>
             </div>
@@ -2162,12 +2171,12 @@ export default function App() {
                   className="group flex flex-col items-center text-left animate-fade-up"
                   style={{ animationDelay: `${Math.min(idx, 8) * 35}ms` }}
                 >
-                  <div className="w-full rounded-2xl bg-surface border border-line p-2.5 shadow-card group-hover:shadow-strip group-hover:-translate-y-1 transition-all">
+                  <div className="w-full rounded-xl bg-surface border border-line/90 p-3 shadow-card group-hover:border-accent/45 group-hover:shadow-strip group-hover:-translate-y-1 transition-all duration-300 ease-studio">
                     <img
                       src={`${ENGINE_URL}${job.stripFileUrl}`}
                       alt={`Photo strip ${job.uuid}`}
                       loading="lazy"
-                      className="w-full block rounded-[4px] bg-[#FAF7F2]"
+                      className="w-full block rounded-[3px] bg-[#FAF7F2]"
                     />
                   </div>
                   <div className="mt-2 flex items-center justify-between w-full px-1 text-[11px] text-ink-subtle">
@@ -2245,9 +2254,14 @@ export default function App() {
       {spotlightOpen && spotlightJob && (
         <div className="fixed inset-0 z-50 bg-canvas flex flex-col justify-between p-6 sm:p-10 animate-backdrop-in">
           <div className="flex items-center justify-between">
-            <span className="font-serif text-2xl font-semibold text-ink">
-              {activeEvent?.name || "Backdrop Studio"}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="monogram-seal w-9 h-9 rounded-xl bg-surface border border-accent/35 text-accent flex items-center justify-center font-serif text-[15px] font-semibold">
+                189
+              </span>
+              <span className="font-serif text-2xl font-medium tracking-[0.02em] text-ink">
+                {activeEvent?.name || "189 Wedding Studio"}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => setSpotlightOpen(false)}

@@ -821,7 +821,7 @@ app.get("/api/jobs/:uuid/download", (req, res) => {
     return res.status(404).send("File not found");
   }
   incrementJobMetric(req.params.uuid, "download");
-  res.download(job.stripFilePath, `backdrop_strip_${job.uuid}.jpg`);
+  res.download(job.stripFilePath, `189_wedding_strip_${job.uuid}.jpg`);
 });
 
 // Download entire active Event Album as a single zero-loss ZIP archive
@@ -870,7 +870,7 @@ app.get("/album", (_req, res) => {
       : activeEvent.name;
   const accent = /^#[0-9a-fA-F]{6}$/.test(activeEvent.themeAccent)
     ? activeEvent.themeAccent
-    : "#A68449";
+    : "#9E7C44";
   const expired =
     Boolean(activeEvent.expiresAt) &&
     new Date(activeEvent.expiresAt!).getTime() < Date.now();
@@ -895,54 +895,68 @@ app.get("/album", (_req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>${escapeHtml(title)} — อัลบั้มรวมภาพ</title>
+  <title>${escapeHtml(title)} — 189 Wedding Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; }
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: #F6F4EF;
-      color: #1A1917;
-      padding: 28px 16px 52px;
+      font-family: "IBM Plex Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(ellipse 90% 42% at 50% -8%, rgba(158, 124, 68, 0.09), transparent 70%),
+        #F9F7F3;
+      color: #171512;
+      padding: 36px 16px 56px;
       -webkit-font-smoothing: antialiased;
     }
-    header { max-width: 1120px; margin: 0 auto 28px; text-align: center; }
-    .brand { font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: ${accent}; font-weight: 700; }
-    h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 500; font-size: 32px; margin: 8px 0 4px; }
-    p.sub { margin: 0; font-size: 13px; color: #6E6A63; }
-    .credit { margin-top: 8px; display: inline-block; font-size: 11px; color: #6E6A63; border: 1px solid #E4DFD5; background: #FFFFFF; padding: 4px 12px; border-radius: 999px; }
-    .zip-btn { margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; background: #1A1917; color: #FAF8F4; text-decoration: none; font-size: 13px; font-weight: 600; padding: 10px 18px; border-radius: 999px; }
+    header { max-width: 1120px; margin: 0 auto 34px; text-align: center; }
+    .seal {
+      width: 40px; height: 40px; margin: 0 auto 12px; border-radius: 12px;
+      border: 1px solid rgba(158,124,68,0.4); background: #FBF8F2;
+      color: ${accent}; display: flex; align-items: center; justify-content: center;
+      font-family: "Cormorant Garamond", Georgia, serif; font-size: 17px; font-weight: 600;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: ${accent}; font-weight: 500; }
+    .brand::before, .brand::after { content: ""; width: 20px; height: 1px; background: ${accent}; opacity: 0.45; }
+    h1 { font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 38px; margin: 10px 0 4px; letter-spacing: 0.01em; }
+    p.sub { margin: 0; font-size: 13px; font-weight: 300; color: #6A645B; }
+    .credit { margin-top: 10px; display: inline-block; font-size: 10.5px; letter-spacing: 0.08em; color: #6A645B; border: 1px solid #E8E2D7; background: #FFFFFF; padding: 5px 14px; border-radius: 999px; }
+    .zip-btn { margin-top: 16px; display: inline-flex; align-items: center; gap: 6px; background: #171512; color: #FAF8F4; text-decoration: none; font-size: 12.5px; font-weight: 500; letter-spacing: 0.02em; padding: 11px 22px; border-radius: 12px; transition: background 0.2s ease, box-shadow 0.2s ease; }
+    .zip-btn:hover { background: #2C2822; box-shadow: 0 10px 24px rgba(23,21,18,0.12); }
     .grid {
       max-width: 1120px;
       margin: 0 auto;
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+      gap: 16px;
       align-items: start;
     }
     .card {
       text-decoration: none;
       color: inherit;
       background: #FFFFFF;
-      border: 1px solid #E4DFD5;
-      border-radius: 16px;
-      padding: 10px;
+      border: 1px solid #E8E2D7;
+      border-radius: 14px;
+      padding: 11px;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      box-shadow: 0 8px 20px rgba(26,25,23,0.04);
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      box-shadow: 0 8px 24px rgba(23,21,18,0.035);
+      transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
     }
-    .card:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(26,25,23,0.09); border-color: ${accent}; }
-    .card img { width: 100%; height: auto; border-radius: 4px; display: block; background: #FAF7F2; }
-    .card span { font-size: 11px; font-family: ui-monospace, monospace; color: #8A8479; text-align: center; }
-    .empty { max-width: 480px; margin: 60px auto; padding: 36px 24px; text-align: center; background: #FFFFFF; border: 1px dashed #CEC6B7; border-radius: 24px; color: #6E6A63; font-size: 14px; }
-    footer { text-align: center; margin-top: 40px; font-size: 11px; color: #9A948A; }
+    .card:hover { transform: translateY(-3px); box-shadow: 0 16px 32px rgba(23,21,18,0.08); border-color: ${accent}; }
+    .card img { width: 100%; height: auto; border-radius: 3px; display: block; background: #FAF7F2; }
+    .card span { font-size: 10.5px; font-family: ui-monospace, monospace; color: #8D8578; text-align: center; }
+    .empty { max-width: 480px; margin: 60px auto; padding: 40px 24px; text-align: center; background: #FFFFFF; border: 1px dashed #D1C8B7; border-radius: 20px; color: #6A645B; font-size: 14px; font-weight: 300; }
+    footer { text-align: center; margin-top: 48px; font-size: 10px; letter-spacing: 0.24em; text-transform: uppercase; color: #9A9286; }
   </style>
 </head>
 <body>
   <header>
+    <div class="seal">189</div>
     <div class="brand">Event Photo Album</div>
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${activeEvent.dateText ? escapeHtml(activeEvent.dateText) + " • " : ""}ทั้งหมด ${jobs.length} ภาพ (แตะเพื่อดูขนาดเต็ม &amp; โหลดรูปเดี่ยว)</p>
@@ -950,7 +964,7 @@ app.get("/album", (_req, res) => {
     ${jobs.length > 0 && !expired ? `<div><a class="zip-btn" href="/api/album/download.zip?eventId=${activeEvent.id}">ดาวน์โหลดทั้งหมด (.zip)</a></div>` : ""}
   </header>
   <main class="grid">${cardsHtml}</main>
-  <footer>${activeEvent.expiresAt ? `เปิดให้ดาวน์โหลดถึง ${escapeHtml(activeEvent.expiresAt.slice(0, 10))} • ` : ""}Backdrop Studio</footer>
+  <footer>${activeEvent.expiresAt ? `Expires ${escapeHtml(activeEvent.expiresAt.slice(0, 10))} • ` : ""}189 Wedding Studio</footer>
 </body>
 </html>`);
 });
@@ -970,7 +984,7 @@ app.get("/p/:uuid", (req, res) => {
   incrementJobMetric(req.params.uuid, "scan");
   const event = getEventById(job.eventId || "default-event") || getActiveEvent();
   const settings = getStudioSettings();
-  const accent = /^#[0-9a-fA-F]{6}$/.test(event.themeAccent) ? event.themeAccent : "#A68449";
+  const accent = /^#[0-9a-fA-F]{6}$/.test(event.themeAccent) ? event.themeAccent : "#9E7C44";
   const displayTitle =
     settings.branding.showCustomText && settings.branding.title
       ? settings.branding.title
@@ -1004,50 +1018,56 @@ app.get("/p/:uuid", (req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>${escapeHtml(displayTitle)} — ดาวน์โหลดรูป</title>
+  <title>${escapeHtml(displayTitle)} — 189 Wedding Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; }
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: radial-gradient(circle at top, #FCFBF8 0%, #F4F1EA 65%, #EDE8DE 100%);
-      color: #1A1917;
+      font-family: "IBM Plex Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(ellipse 90% 45% at 50% -8%, rgba(158, 124, 68, 0.09), transparent 70%),
+        linear-gradient(180deg, #FCFAF6 0%, #F7F3EC 55%, #EFE9DE 100%);
+      color: #171512;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 26px 16px 48px;
+      padding: 30px 16px 52px;
       -webkit-font-smoothing: antialiased;
     }
-    .brand { font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: ${accent}; margin-bottom: 4px; font-weight: 700; }
-    h1 { margin: 0 0 4px; font-family: Georgia, "Times New Roman", serif; font-weight: 500; font-size: 26px; text-align: center; }
-    .subtitle { margin: 0 0 20px; font-size: 13px; color: #6E6A63; text-align: center; }
-    .sheet { max-width: 420px; width: 100%; background: #FFFFFF; border: 1px solid #E4DFD5; border-radius: 28px; padding: 18px 18px 22px; box-shadow: 0 24px 60px rgba(26,25,23,0.08); }
-    .strip-wrap { background: #F7F5F0; border-radius: 18px; padding: 14px; margin-bottom: 16px; display: flex; justify-content: center; border: 1px solid #EFECE5; }
-    .strip-wrap img { width: 100%; max-width: 300px; height: auto; display: block; border-radius: 6px; box-shadow: 0 14px 32px rgba(26,25,23,0.14); cursor: zoom-in; }
-    .line-note, .pdpa-box { background: #F6F0E4; border: 1px solid #E6D8BC; color: #6C5326; font-size: 12px; line-height: 1.5; padding: 10px 12px; border-radius: 14px; margin-bottom: 12px; text-align: center; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: ${accent}; margin-bottom: 6px; font-weight: 500; }
+    .brand::before, .brand::after { content: ""; width: 20px; height: 1px; background: ${accent}; opacity: 0.5; }
+    h1 { margin: 0 0 4px; font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 32px; letter-spacing: 0.01em; text-align: center; }
+    .subtitle { margin: 0 0 22px; font-size: 12.5px; font-weight: 300; color: #6A645B; text-align: center; }
+    .sheet { max-width: 420px; width: 100%; background: #FFFFFF; border: 1px solid #E8E2D7; border-radius: 20px; padding: 20px 20px 22px; box-shadow: 0 28px 70px rgba(23,21,18,0.07); }
+    .strip-wrap { background: #F7F4EE; border-radius: 14px; padding: 14px; margin-bottom: 18px; display: flex; justify-content: center; border: 1px solid #ECE6DC; }
+    .strip-wrap img { width: 100%; max-width: 300px; height: auto; display: block; border-radius: 4px; box-shadow: 0 16px 36px rgba(23,21,18,0.14); cursor: zoom-in; }
+    .line-note, .pdpa-box { background: #F8F3E8; border: 1px solid #E7D9BD; color: #6C5326; font-size: 12px; line-height: 1.5; padding: 10px 12px; border-radius: 12px; margin-bottom: 12px; text-align: center; }
     .line-note { display: none; }
-    .btn { display: flex; align-items: center; justify-content: center; gap: 8px; background: #1A1917; color: #FAF8F4; font-weight: 600; text-decoration: none; padding: 14px 18px; border-radius: 14px; font-size: 15px; border: none; width: 100%; cursor: pointer; }
-    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-    .btn-sub { display: flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; padding: 11px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; border: 1px solid #E4DFD5; background: #FAF8F4; color: #1A1917; }
-    .btn-line { background: #06C755; color: #FFFFFF; border-color: #06C755; }
-    .solo-section { max-width: 420px; width: 100%; margin-top: 18px; background: #FFFFFF; border: 1px solid #E4DFD5; border-radius: 24px; padding: 16px; }
-    .solo-section h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: #1A1917; text-align: center; }
+    .btn { display: flex; align-items: center; justify-content: center; gap: 8px; background: #171512; color: #FAF8F4; font-weight: 500; letter-spacing: 0.02em; text-decoration: none; padding: 14px 18px; border-radius: 12px; font-size: 14.5px; border: none; width: 100%; cursor: pointer; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .btn-sub { display: flex; align-items: center; justify-content: center; gap: 7px; text-decoration: none; padding: 11px 12px; border-radius: 12px; font-size: 13px; font-weight: 500; border: 1px solid #DFD7C8; background: #FAF8F4; color: #171512; }
+    .dot-line { width: 8px; height: 8px; border-radius: 999px; background: #06C755; display: inline-block; }
+    .solo-section { max-width: 420px; width: 100%; margin-top: 18px; background: #FFFFFF; border: 1px solid #E8E2D7; border-radius: 20px; padding: 18px; box-shadow: 0 18px 40px rgba(23,21,18,0.04); }
+    .solo-section h3 { margin: 0 0 12px; font-size: 12.5px; font-weight: 500; color: #171512; text-align: center; }
     .solo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; }
-    .solo-card { text-decoration: none; color: #1A1917; background: #F7F5F0; border: 1px solid #EFECE5; border-radius: 12px; padding: 6px; text-align: center; }
-    .solo-card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 8px; display: block; margin-bottom: 5px; }
-    .solo-card span { font-size: 11px; font-weight: 600; color: ${accent}; }
-    .meta { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-top: 12px; border-top: 1px solid #EFECE5; font-size: 11px; color: #8A8479; }
+    .solo-card { text-decoration: none; color: #171512; background: #F7F4EE; border: 1px solid #ECE6DC; border-radius: 10px; padding: 6px; text-align: center; }
+    .solo-card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 6px; display: block; margin-bottom: 5px; }
+    .solo-card span { font-size: 11px; font-weight: 500; color: ${accent}; }
+    .meta { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-top: 12px; border-top: 1px solid #ECE6DC; font-size: 11px; color: #8D8578; }
     .mono { font-family: ui-monospace, monospace; }
-    .hint { font-size: 12px; color: #8A8479; margin: 14px 0 0; text-align: center; line-height: 1.5; }
-    .zoom { display: none; position: fixed; inset: 0; background: rgba(18,17,15,0.9); backdrop-filter: blur(8px); align-items: center; justify-content: center; padding: 20px; z-index: 50; cursor: zoom-out; }
+    .hint { font-size: 12px; font-weight: 300; color: #8D8578; margin: 14px 0 0; text-align: center; line-height: 1.55; }
+    .zoom { display: none; position: fixed; inset: 0; background: rgba(15,13,10,0.92); backdrop-filter: blur(8px); align-items: center; justify-content: center; padding: 20px; z-index: 50; cursor: zoom-out; }
     .zoom.open { display: flex; }
-    .zoom img { max-height: 92vh; max-width: 92vw; border-radius: 8px; }
-    .pdpa-btn { margin-top: 8px; background: #1A1917; color: #FFF; border: none; border-radius: 999px; padding: 6px 14px; font-size: 11px; font-weight: 600; cursor: pointer; }
+    .zoom img { max-height: 92vh; max-width: 92vw; border-radius: 6px; }
+    .pdpa-btn { margin-top: 8px; background: #171512; color: #FFF; border: none; border-radius: 999px; padding: 6px 14px; font-size: 11px; font-weight: 500; cursor: pointer; }
   </style>
 </head>
 <body>
-  <div class="brand">${escapeHtml(event.studioCredit || "Backdrop Studio")}</div>
+  <div class="brand">${escapeHtml(event.studioCredit || "189 Wedding Studio")}</div>
   <h1>${escapeHtml(displayTitle)}</h1>
   <p class="subtitle">ภาพที่ระลึกของคุณพร้อมสำหรับบันทึกแล้ว</p>
 
@@ -1062,11 +1082,11 @@ app.get("/p/:uuid", (req, res) => {
       <img id="stripImg" src="${job.stripFileUrl}" alt="Photo Strip" />
     </div>
     <a class="btn" href="/api/jobs/${job.uuid}/download">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
       บันทึกรูปสติ๊กเกอร์ลงเครื่อง
     </a>
     <div class="btn-row">
-      <a class="btn-sub btn-line" href="${lineShareUrl}">แชร์เข้า LINE</a>
+      <a class="btn-sub" href="${lineShareUrl}"><span class="dot-line"></span>แชร์เข้า LINE</a>
       <a class="btn-sub" href="/album">ดูอัลบั้มทั้งงาน</a>
     </div>
     <div class="meta">
@@ -1102,7 +1122,7 @@ app.get("/p/:uuid", (req, res) => {
 
 server.listen(config.port, "0.0.0.0", () => {
   console.log(`\n====================================================`);
-  console.log(` Backdrop Studio Local Engine running!`);
+  console.log(` 189 Wedding Studio Local Engine running!`);
   console.log(` Local:   http://localhost:${config.port}`);
   console.log(` LAN IP:  http://${lanIp}:${config.port}`);
   console.log(` Album:   http://${lanIp}:${config.port}/album`);

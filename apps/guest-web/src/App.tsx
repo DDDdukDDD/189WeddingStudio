@@ -95,32 +95,52 @@ export default function App() {
         <div
           className="rise-in"
           style={{
-            maxWidth: 380,
+            maxWidth: 390,
             width: "100%",
             background: "#FFFFFF",
-            border: "1px solid #E4DFD5",
-            borderRadius: 28,
-            padding: "36px 26px",
+            border: "1px solid #E8E2D7",
+            borderRadius: 20,
+            padding: "42px 28px 38px",
             textAlign: "center",
-            boxShadow: "0 24px 60px rgba(26, 25, 23, 0.06)",
+            boxShadow: "0 28px 70px rgba(23, 21, 18, 0.06), 0 4px 14px rgba(23, 21, 18, 0.02)",
           }}
         >
           <div
             style={{
-              fontSize: 11,
-              letterSpacing: "0.22em",
-              textTransform: "uppercase",
-              color: "#A68449",
+              width: 44,
+              height: 44,
+              margin: "0 auto 16px",
+              borderRadius: 12,
+              border: "1px solid rgba(158, 124, 68, 0.4)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontFamily: serifFont,
+              fontSize: 20,
               fontWeight: 600,
+              color: "#9E7C44",
+              background: "#FBF8F2",
+            }}
+          >
+            189
+          </div>
+          <div
+            style={{
+              fontSize: 10,
+              letterSpacing: "0.28em",
+              textTransform: "uppercase",
+              color: "#9E7C44",
+              fontWeight: 500,
               marginBottom: 8,
             }}
           >
-            Backdrop Studio
+            189 Wedding Studio
           </div>
-          <h1 style={{ fontFamily: serifFont, fontSize: 30, fontWeight: 500, margin: "0 0 8px" }}>
+          <h1 style={{ fontFamily: serifFont, fontSize: 32, fontWeight: 400, margin: "0 0 10px", letterSpacing: "0.01em" }}>
             Memories to Keep
           </h1>
-          <p style={{ color: "#6E6A63", fontSize: 14, lineHeight: 1.6, margin: 0 }}>
+          <div style={{ width: 32, height: 1, background: "#D7C9B0", margin: "0 auto 14px" }} />
+          <p style={{ color: "#6A645B", fontSize: 13.5, fontWeight: 300, lineHeight: 1.65, margin: 0 }}>
             กรุณาสแกน QR Code จากแผ่นสติ๊กเกอร์หรือหน้าจอจุดแชร์ภาพหน้างานเพื่อดาวน์โหลดรูปของคุณ
           </p>
         </div>
@@ -140,42 +160,48 @@ export default function App() {
     >
       <div
         style={{
-          fontSize: 11,
-          letterSpacing: "0.22em",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 10,
+          fontSize: 10,
+          letterSpacing: "0.28em",
           textTransform: "uppercase",
-          color: "#A68449",
-          fontWeight: 600,
-          marginBottom: 4,
+          color: "#9E7C44",
+          fontWeight: 500,
+          marginBottom: 6,
         }}
       >
-        Backdrop Studio
+        <span style={{ width: 20, height: 1, background: "rgba(158, 124, 68, 0.5)" }} />
+        <span>189 Wedding Studio</span>
+        <span style={{ width: 20, height: 1, background: "rgba(158, 124, 68, 0.5)" }} />
       </div>
       <h1
         style={{
           fontFamily: serifFont,
-          fontSize: 30,
-          fontWeight: 500,
+          fontSize: 34,
+          fontWeight: 400,
           margin: "0 0 4px",
-          letterSpacing: "-0.01em",
+          letterSpacing: "0.01em",
           textAlign: "center",
+          color: "#171512",
         }}
       >
         Your Photo Keepsake
       </h1>
-      <p style={{ margin: "0 0 22px", fontSize: 13, color: "#6E6A63", textAlign: "center" }}>
+      <p style={{ margin: "0 0 24px", fontSize: 12.5, fontWeight: 300, color: "#6A645B", textAlign: "center" }}>
         ภาพที่ระลึกของคุณพร้อมสำหรับบันทึกแล้ว
       </p>
 
       <main
         className="rise-in"
         style={{
-          maxWidth: 400,
+          maxWidth: 410,
           width: "100%",
           background: "#FFFFFF",
-          border: "1px solid #E4DFD5",
-          borderRadius: 28,
-          padding: "18px 18px 22px",
-          boxShadow: "0 24px 60px rgba(26, 25, 23, 0.08), 0 4px 12px rgba(26, 25, 23, 0.03)",
+          border: "1px solid #E8E2D7",
+          borderRadius: 20,
+          padding: "20px 20px 22px",
+          boxShadow: "0 28px 70px rgba(23, 21, 18, 0.07), 0 4px 14px rgba(23, 21, 18, 0.025)",
         }}
       >
         {isLineBrowser && (
@@ -287,24 +313,25 @@ export default function App() {
             justifyContent: "center",
             gap: 8,
             padding: "15px 18px",
-            borderRadius: 14,
+            borderRadius: 12,
             border: "none",
-            background: "#1A1917",
+            background: "#171512",
             color: "#FAF8F4",
-            fontWeight: 600,
-            fontSize: 15,
+            fontWeight: 500,
+            letterSpacing: "0.02em",
+            fontSize: 14.5,
             fontFamily: "inherit",
             cursor: imgState !== "ready" || saving ? "not-allowed" : "pointer",
             opacity: imgState !== "ready" || saving ? 0.5 : 1,
           }}
         >
           <svg
-            width="18"
-            height="18"
+            width="17"
+            height="17"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.8"
+            strokeWidth="1.65"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -316,6 +343,7 @@ export default function App() {
         </button>
 
         <a
+          className="ghost-btn"
           href={lineShareUrl}
           style={{
             marginTop: 10,
@@ -326,13 +354,23 @@ export default function App() {
             gap: 8,
             padding: "12px 16px",
             borderRadius: 12,
-            background: "#06C755",
-            color: "#FFFFFF",
-            fontWeight: 600,
-            fontSize: 14,
+            border: "1px solid #DFD7C8",
+            background: "#FAF8F4",
+            color: "#171512",
+            fontWeight: 500,
+            fontSize: 13.5,
             textDecoration: "none",
           }}
         >
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 999,
+              background: "#06C755",
+              display: "inline-block",
+            }}
+          />
           แชร์เข้า LINE
         </a>
 

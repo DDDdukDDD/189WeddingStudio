@@ -150,7 +150,7 @@ export async function configureFtpServer(opts: {
       });
     };
 
-    reply(220, "Backdrop Studio Camera FTP Ready");
+    reply(220, "189 Wedding Studio Camera FTP Ready");
 
     socket.on("data", async (chunk) => {
       buffer += chunk.toString("utf8");

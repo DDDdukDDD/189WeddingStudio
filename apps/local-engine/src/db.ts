@@ -98,12 +98,12 @@ export function initDb(): Database.Database {
   if (!existing) {
     db.prepare(`
       INSERT INTO events (id, name, date_text, studio_credit, watermark_enabled, theme_accent, pdpa_enabled, expires_at, created_at)
-      VALUES (?, ?, ?, ?, 0, '#A68449', 0, NULL, ?)
+      VALUES (?, ?, ?, ?, 0, '#9E7C44', 0, NULL, ?)
     `).run(
       "default-event",
       config.eventName,
       new Date().toLocaleDateString("en-GB").replace(/\//g, " . "),
-      "Backdrop Studio",
+      "189 Wedding Studio",
       new Date().toISOString()
     );
   }
@@ -269,9 +269,9 @@ export function createEvent(input: {
     id,
     input.name.trim() || "New Event",
     (input.dateText || new Date().toLocaleDateString("en-GB").replace(/\//g, " . ")).trim(),
-    (input.studioCredit || "Backdrop Studio").trim(),
+    (input.studioCredit || "189 Wedding Studio").trim(),
     input.watermarkEnabled ? 1 : 0,
-    input.themeAccent || "#A68449",
+    input.themeAccent || "#9E7C44",
     input.pdpaEnabled ? 1 : 0,
     input.expiresAt || null,
     now
