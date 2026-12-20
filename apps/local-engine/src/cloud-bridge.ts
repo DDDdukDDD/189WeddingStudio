@@ -12,6 +12,21 @@ let bridgePrintedCount = 0;
 let bridgeLastError: string | null = null;
 let polling = false;
 
+// Results the cloud has not confirmed yet. A lost connection must not turn a printed job into "failed".
+const pendingReports = new Map<string, { status: "printed" | "failed"; errorMsg?: string }>();
+
+async function flushReports(): Promise<void> {
+  for (const [jobId, report] of pendingReports) {
+    const res = await fetch(`${config.bridge.url}/api/bridge/queue/${jobId}/complete`, {
+      method: "POST",
+      headers: bridgeHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(report),
+    });
+    if (!res.ok) throw new Error(`Print report HTTP ${res.status}`);
+    pendingReports.delete(jobId);
+  }
+}
+
 export function getCloudBridgeStatus() {
   return {
     bridgeEnabled,
@@ -56,6 +71,7 @@ async function pollPrintQueue(): Promise<void> {
   if (polling) return;
   polling = true;
   try {
+    await flushReports();
     const res = await fetch(`${config.bridge.url}/api/bridge/queue`, {
       headers: bridgeHeaders(),
     });
@@ -94,23 +110,16 @@ async function pollPrintQueue(): Promise<void> {
           dpi,
         });
 
-        await fetch(`${config.bridge.url}/api/bridge/queue/${job.id}/complete`, {
-          method: "POST",
-          headers: bridgeHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ status: "printed" }),
-        });
+        pendingReports.set(job.id, { status: "printed" });
         bridgePrintedCount++;
         console.log(`[CloudBridge] Printed remote job #${job.strip_uuid} (${job.copies}x)`);
       } catch (err: any) {
         const msg = err?.message || "Bridge print failed";
         bridgeLastError = msg;
-        await fetch(`${config.bridge.url}/api/bridge/queue/${job.id}/complete`, {
-          method: "POST",
-          headers: bridgeHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ status: "failed", errorMsg: msg }),
-        }).catch(() => {});
+        pendingReports.set(job.id, { status: "failed", errorMsg: msg });
         console.warn(`[CloudBridge] Failed job #${job.strip_uuid}:`, msg);
       }
+      await flushReports();
     }
   } catch (err: any) {
     bridgeOnline = false;

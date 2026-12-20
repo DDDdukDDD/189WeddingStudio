@@ -47,28 +47,9 @@ if not exist "node_modules" (
   )
 )
 
-if not exist "packages\shared\dist\index.js" (
-  echo [BUILD] Building production bundles ...
-  call npm run build
-  if errorlevel 1 (
-    echo [ERROR] Build failed.
-    pause
-    exit /b 1
-  )
-)
-
-if not exist "apps\local-engine\dist\server.js" (
-  echo [BUILD] Building Local Engine ...
-  call npm run build
-  if errorlevel 1 (
-    echo [ERROR] Build failed.
-    pause
-    exit /b 1
-  )
-)
-
-if not exist "apps\operator-ui\dist\index.html" (
-  echo [BUILD] Building Operator UI ...
+node apps\local-engine\scripts\needs-build.mjs
+if errorlevel 1 (
+  echo [BUILD] New version found. Building, please wait ...
   call npm run build
   if errorlevel 1 (
     echo [ERROR] Build failed.
@@ -92,6 +73,6 @@ start "" "http://localhost:5173"
 
 echo.
 echo Ready! Close the two server windows when the event finishes.
-echo Tip: For QR-Only mode, turn OFF "Print Immediately" in Studio.
+echo Tip: iPads and phones need a PIN. Set the PINs on this laptop first.
 echo.
 pause

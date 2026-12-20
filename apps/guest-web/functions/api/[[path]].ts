@@ -26,10 +26,11 @@ interface R2ObjectBody {
 }
 interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | null>;
+  head(key: string): Promise<unknown | null>;
   put(
     key: string,
     value: ArrayBuffer | Uint8Array | string | ReadableStream,
-    opts?: { httpMetadata?: { contentType?: string; cacheControl?: string } }
+    opts?: { httpMetadata?: { contentType?: string; cacheControl?: string } },
   ): Promise<any>;
   delete(key: string | string[]): Promise<void>;
 }
@@ -37,6 +38,8 @@ interface R2Bucket {
 interface Env {
   DB?: D1Database;
   R2?: R2Bucket;
+  /** Optional bucket with no public URL. Originals and print files live here when bound. */
+  R2_PRIVATE?: R2Bucket;
   OWNER_PIN?: string;
   STAFF_PIN?: string;
   BRIDGE_KEY?: string;
@@ -54,6 +57,9 @@ const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 const SESSION_TTL_SEC = 60 * 60 * 24;
 const RATE_WINDOW_SEC = 15 * 60;
 const RATE_MAX_FAILS = 5;
+const PRINT_LEASE_MS = 5 * 60 * 1000;
+const PAGE_SIZE = 120;
+const MAX_ALBUM_ITEMS = 5000;
 const FREE_R2_QUOTA_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
 
 const encoder = new TextEncoder();
@@ -135,9 +141,20 @@ function addDaysIso(days: number): string | null {
 function safeFolders(jsonStr: string | null | undefined): string[] {
   try {
     const arr = JSON.parse(jsonStr || "[]");
-    if (Array.isArray(arr)) return arr.map((x) => String(x).trim()).filter(Boolean).slice(0, 20);
+    if (Array.isArray(arr))
+      return arr
+        .map((x) => String(x).trim())
+        .filter(Boolean)
+        .slice(0, 20);
   } catch {}
   return [];
+}
+
+// "static:/..." keys point at files shipped with the site; everything else is in the public bucket.
+function publicKeyUrl(key: string | null | undefined, pub: string): string | null {
+  if (!key) return null;
+  if (key.startsWith("static:")) return key.slice("static:".length);
+  return pub ? `${pub}/${key}` : null;
 }
 
 function mapEvent(row: any, env: Env) {
@@ -157,7 +174,7 @@ function mapEvent(row: any, env: Env) {
     footerText: row.footer_text || "",
     watermarkEnabled: Boolean(row.watermark_enabled),
     pdpaEnabled: Boolean(row.pdpa_enabled),
-    coverUrl: row.cover_key && pub ? `${pub}/${row.cover_key}` : null,
+    coverUrl: publicKeyUrl(row.cover_key, pub),
     logoUrl: row.logo_key && pub ? `${pub}/${row.logo_key}` : null,
     retentionDays: Number(row.retention_days ?? 30),
     expiresAt: row.expires_at || null,
@@ -169,14 +186,12 @@ function mapEvent(row: any, env: Env) {
 async function getSession(req: Request, env: Env): Promise<SessionInfo | null> {
   if (!env.DB) return null;
   const authHeader = req.headers.get("authorization") || "";
-  const bearer = authHeader.toLowerCase().startsWith("bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
+  const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
   const token = bearer || parseCookies(req)[COOKIE_NAME] || "";
   if (!token || token.length < 20) return null;
   const hash = await sha256Hex(token);
   const row = await env.DB.prepare(
-    `SELECT role, studio_id, expires_at FROM sessions WHERE token_hash = ?`
+    `SELECT role, studio_id, expires_at FROM sessions WHERE token_hash = ?`,
   )
     .bind(hash)
     .first<{ role: string; studio_id: string; expires_at: number }>();
@@ -196,19 +211,19 @@ async function isBridgeAuthorized(req: Request, env: Env): Promise<boolean> {
 async function syncAlbumToR2(env: Env, eventId: string): Promise<void> {
   if (!env.DB || !env.R2) return;
   const evtRow = await env.DB.prepare(`SELECT * FROM events WHERE id = ?`).bind(eventId).first();
-  if (!evtRow) return;
+  if (!evtRow || evtRow.archived_at) return;
   const evt = mapEvent(evtRow, env);
   const pub = r2Base(env);
 
   const stripsRes = await env.DB.prepare(
-    `SELECT uuid, folder, created_at FROM strips WHERE event_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 500`
+    `SELECT uuid, folder, created_at FROM strips WHERE event_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ${MAX_ALBUM_ITEMS}`,
   )
     .bind(eventId)
     .all<{ uuid: string; folder: string; created_at: string }>();
   const rows = stripsRes.results || [];
 
   const folders = Array.from(
-    new Set([...evt.folders, ...rows.map((r) => r.folder || "").filter(Boolean)])
+    new Set([...evt.folders, ...rows.map((r) => r.folder || "").filter(Boolean)]),
   );
 
   const payload = JSON.stringify({
@@ -237,12 +252,128 @@ async function syncAlbumToR2(env: Env, eventId: string): Promise<void> {
       cacheControl: "public, max-age=30",
     },
   });
-  await env.R2.put("albums/latest.json", payload, {
-    httpMetadata: {
-      contentType: "application/json; charset=utf-8",
-      cacheControl: "public, max-age=30",
-    },
-  });
+  // "latest" used to expose whichever couple synced last to every guest. Remove any old copy.
+  await env.R2.delete("albums/latest.json");
+}
+
+// ---- Private files: new writes go to the private bucket; reads fall back to files saved before it existed.
+function privateBucket(env: Env): R2Bucket {
+  return env.R2_PRIVATE || env.R2!;
+}
+
+async function getPrivate(env: Env, key: string): Promise<R2ObjectBody | null> {
+  const hit = await privateBucket(env).get(key);
+  if (hit || !env.R2_PRIVATE) return hit;
+  return env.R2!.get(key);
+}
+
+async function deleteKeys(env: Env, keys: string[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += 100) {
+    const batch = keys.slice(i, i + 100);
+    await env.R2!.delete(batch);
+    const secret = batch.filter((k) => k.startsWith("private/") || k.startsWith("prints/"));
+    if (env.R2_PRIVATE && secret.length > 0) await env.R2_PRIVATE.delete(secret);
+  }
+}
+
+interface PurgeCounts {
+  photos: number;
+  strips: number;
+  bytes: number;
+}
+
+// Remove every stored file of an event, including the public album page data.
+async function purgeEventFiles(env: Env, eventId: string, dryRun = false): Promise<PurgeCounts> {
+  const db = env.DB!;
+  const evt = await db
+    .prepare(`SELECT cover_key, logo_key FROM events WHERE id = ?`)
+    .bind(eventId)
+    .first<any>();
+  const photos =
+    (
+      await db
+        .prepare(`SELECT r2_key, thumb_key, size_bytes FROM source_photos WHERE event_id = ?`)
+        .bind(eventId)
+        .all<any>()
+    ).results || [];
+  const strips =
+    (
+      await db
+        .prepare(
+          `SELECT id, strip_r2_key, print_r2_key, meta_r2_key, strip_bytes, print_bytes FROM strips WHERE event_id = ? AND deleted_at IS NULL`,
+        )
+        .bind(eventId)
+        .all<any>()
+    ).results || [];
+  const counts: PurgeCounts = { photos: photos.length, strips: strips.length, bytes: 0 };
+  for (const p of photos) counts.bytes += Number(p.size_bytes || 0);
+  for (const s of strips) counts.bytes += Number(s.strip_bytes || 0) + Number(s.print_bytes || 0);
+  if (dryRun) return counts;
+
+  const keys: string[] = [`albums/${eventId}.json`];
+  const add = (k?: string | null) => {
+    if (k && !k.startsWith("static:")) keys.push(k);
+  };
+  for (const p of photos) {
+    add(p.r2_key);
+    add(p.thumb_key);
+  }
+  for (const s of strips) {
+    // Old demo rows borrowed another event's files; never delete those.
+    if (String(s.id).startsWith("str-demo-")) continue;
+    add(s.strip_r2_key);
+    add(s.print_r2_key);
+    add(s.meta_r2_key);
+  }
+  for (const k of [evt?.cover_key, evt?.logo_key]) {
+    if (String(k || "").startsWith(`events/${eventId}/`)) add(k);
+  }
+  await deleteKeys(env, keys);
+  return counts;
+}
+
+async function expireEvent(env: Env, eventId: string): Promise<PurgeCounts> {
+  const counts = await purgeEventFiles(env, eventId);
+  const t = nowIso();
+  await env.DB!.prepare(`DELETE FROM source_photos WHERE event_id = ?`).bind(eventId).run();
+  await env
+    .DB!.prepare(`UPDATE strips SET deleted_at = ? WHERE event_id = ? AND deleted_at IS NULL`)
+    .bind(t, eventId)
+    .run();
+  await env.DB!.prepare(`DELETE FROM print_queue WHERE event_id = ?`).bind(eventId).run();
+  await env
+    .DB!.prepare(
+      `UPDATE events SET archived_at = ?, cover_key = NULL, logo_key = NULL WHERE id = ?`,
+    )
+    .bind(t, eventId)
+    .run();
+  return counts;
+}
+
+// Pages has no cron, so expiry runs whenever staff, the print laptop or a guest touches the API.
+async function expireDueEvents(env: Env): Promise<void> {
+  const due = await env
+    .DB!.prepare(
+      `SELECT id FROM events WHERE archived_at IS NULL AND expires_at IS NOT NULL AND expires_at < ? ORDER BY expires_at LIMIT 3`,
+    )
+    .bind(nowIso())
+    .all<{ id: string }>();
+  for (const ev of due.results || []) await expireEvent(env, ev.id);
+}
+
+// A claimed job with no answer may or may not have printed, so a person must check before reprinting.
+async function flagStalePrints(env: Env): Promise<void> {
+  await env
+    .DB!.prepare(
+      `UPDATE print_queue SET status = 'check', error_msg = 'ขาดการติดต่อระหว่างพิมพ์ กรุณาดูที่เครื่องพิมพ์ก่อนสั่งซ้ำ', updated_at = ? WHERE status = 'printing' AND updated_at < ?`,
+    )
+    .bind(nowIso(), new Date(Date.now() - PRINT_LEASE_MS).toISOString())
+    .run();
+}
+
+function parseBefore(raw: string | null): [string, string] | null {
+  const i = (raw || "").indexOf("|");
+  return i > 0 ? [raw!.slice(0, i), raw!.slice(i + 1)] : null;
 }
 
 function getClientIp(req: Request): string {
@@ -256,11 +387,17 @@ export async function onRequest(context: {
   request: Request;
   env: Env;
   params: { path?: string[] };
+  waitUntil?: (p: Promise<unknown>) => void;
 }): Promise<Response> {
   const { request, env } = context;
   const url = new URL(request.url);
   const subPath = "/" + (context.params.path || []).join("/");
   const method = request.method.toUpperCase();
+  const background = async (job: Promise<unknown>) => {
+    const safe = job.catch((err) => console.error("[PagesAPI] background", err));
+    if (context.waitUntil) context.waitUntil(safe);
+    else await safe;
+  };
 
   try {
     // -------- Health & Setup Status --------
@@ -273,19 +410,55 @@ export async function onRequest(context: {
         staffPinConfigured: Boolean(env.STAFF_PIN && env.STAFF_PIN.trim().length >= 4),
         bridgeConfigured: Boolean(env.BRIDGE_KEY && env.BRIDGE_KEY.trim().length >= 12),
         r2PublicUrl: r2Base(env),
+        privateBucketBound: Boolean(env.R2_PRIVATE),
       });
     }
 
     if (!env.DB || !env.R2) {
       return json(
         {
-          error: "Cloud Studio ยังไม่ได้ผูก Cloudflare D1 (DB) หรือ R2 Bucket (R2) — ดูขั้นตอนตั้งค่าใน CLOUD_STUDIO_SETUP.md",
+          error:
+            "Cloud Studio ยังไม่ได้ผูก Cloudflare D1 (DB) หรือ R2 Bucket (R2) — ดูขั้นตอนตั้งค่าใน CLOUD_STUDIO_SETUP.md",
           code: "BINDINGS_MISSING",
           dbBound: Boolean(env.DB),
           r2Bound: Boolean(env.R2),
         },
-        503
+        503,
       );
+    }
+
+    // -------- Public: which event a guest photo belongs to, and whether it is still open --------
+    const publicPhotoMatch = subPath.match(/^\/public\/photo\/([^/]+)$/);
+    if (method === "GET" && publicPhotoMatch) {
+      const row = await env.DB.prepare(
+        `SELECT s.folder, s.deleted_at, s.strip_r2_key, e.* , s.deleted_at AS strip_deleted
+         FROM strips s LEFT JOIN events e ON e.id = s.event_id WHERE s.uuid = ?`,
+      )
+        .bind(sanitizeId(publicPhotoMatch[1]))
+        .first<any>();
+      // Unknown here usually means the on-site laptop uploaded it; the page then reads its own metadata.
+      if (!row) return json({ known: false });
+      const closed =
+        row.strip_deleted ||
+        !row.id ||
+        row.archived_at ||
+        (row.expires_at && row.expires_at < nowIso());
+      if (closed) {
+        await background(expireDueEvents(env));
+        return json({ known: true, expired: true }, 410);
+      }
+      const evt = mapEvent(row, env);
+      return json({
+        known: true,
+        eventId: evt.id,
+        title: evt.showCustomText && evt.title ? evt.title : evt.name,
+        dateText: evt.dateText,
+        studioCredit: evt.studioCredit,
+        themeAccent: evt.themeAccent,
+        logoUrl: evt.logoUrl,
+        pdpaEnabled: evt.pdpaEnabled,
+        expiresAt: evt.expiresAt,
+      });
     }
 
     // -------- Auth --------
@@ -304,14 +477,14 @@ export async function onRequest(context: {
             error: "ยังไม่ได้ตั้งค่า Secret OWNER_PIN บน Cloudflare Pages (ขั้นต่ำ 4 หลัก)",
             code: "AUTH_NOT_CONFIGURED",
           },
-          503
+          503,
         );
       }
 
       const ip = getClientIp(request);
       const t = nowSec();
       const att = await env.DB.prepare(
-        `SELECT fail_count, window_start FROM auth_attempts WHERE ip = ?`
+        `SELECT fail_count, window_start FROM auth_attempts WHERE ip = ?`,
       )
         .bind(ip)
         .first<{ fail_count: number; window_start: number }>();
@@ -336,7 +509,7 @@ export async function onRequest(context: {
         const winStart = att && t - att.window_start < RATE_WINDOW_SEC ? att.window_start : t;
         await env.DB.prepare(
           `INSERT INTO auth_attempts (ip, fail_count, window_start) VALUES (?, ?, ?)
-           ON CONFLICT(ip) DO UPDATE SET fail_count=excluded.fail_count, window_start=excluded.window_start`
+           ON CONFLICT(ip) DO UPDATE SET fail_count=excluded.fail_count, window_start=excluded.window_start`,
         )
           .bind(ip, nextCount, winStart)
           .run();
@@ -348,18 +521,14 @@ export async function onRequest(context: {
       const hash = await sha256Hex(rawToken);
       const expiresAt = t + SESSION_TTL_SEC;
       await env.DB.prepare(
-        `INSERT INTO sessions (token_hash, role, studio_id, expires_at, created_at) VALUES (?, ?, 'studio-default', ?, ?)`
+        `INSERT INTO sessions (token_hash, role, studio_id, expires_at, created_at) VALUES (?, ?, 'studio-default', ?, ?)`,
       )
         .bind(hash, role, expiresAt, nowIso())
         .run();
 
       const secureFlag = url.protocol === "https:" ? "; Secure" : "";
       const cookie = `${COOKIE_NAME}=${rawToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}${secureFlag}`;
-      return json(
-        { ok: true, role, studioId: "studio-default" },
-        200,
-        { "Set-Cookie": cookie }
-      );
+      return json({ ok: true, role, studioId: "studio-default" }, 200, { "Set-Cookie": cookie });
     }
 
     if (method === "POST" && subPath === "/auth/logout") {
@@ -369,11 +538,9 @@ export async function onRequest(context: {
         await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(hash).run();
       }
       const secureFlag = url.protocol === "https:" ? "; Secure" : "";
-      return json(
-        { ok: true },
-        200,
-        { "Set-Cookie": `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}` }
-      );
+      return json({ ok: true }, 200, {
+        "Set-Cookie": `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`,
+      });
     }
 
     // -------- Phase 2: Hybrid Bridge Endpoints (x-bridge-key OR owner session) --------
@@ -386,7 +553,7 @@ export async function onRequest(context: {
 
       if (method === "GET" && subPath === "/bridge/status") {
         const row = await env.DB.prepare(
-          `SELECT * FROM bridge_state WHERE id = 'primary'`
+          `SELECT * FROM bridge_state WHERE id = 'primary'`,
         ).first<any>();
         if (!row) return json({ online: false, state: null });
         const ageSec = Math.max(0, Math.round((Date.now() - Date.parse(row.last_seen_at)) / 1000));
@@ -424,7 +591,7 @@ export async function onRequest(context: {
              ftp_running=excluded.ftp_running,
              ftp_port=excluded.ftp_port,
              active_event_id=excluded.active_event_id,
-             last_seen_at=excluded.last_seen_at`
+             last_seen_at=excluded.last_seen_at`,
         )
           .bind(
             String(body.printerName || "MOCK_PRINTER").slice(0, 120),
@@ -434,15 +601,17 @@ export async function onRequest(context: {
             body.ftpRunning ? 1 : 0,
             Number(body.ftpPort ?? 2121),
             body.activeEventId ? sanitizeId(String(body.activeEventId)) : null,
-            nowIso()
+            nowIso(),
           )
           .run();
+        await background(expireDueEvents(env));
         return json({ ok: true });
       }
 
       if (method === "GET" && subPath === "/bridge/queue") {
+        await flagStalePrints(env);
         const res = await env.DB.prepare(
-          `SELECT * FROM print_queue WHERE status = 'queued' ORDER BY created_at ASC LIMIT 10`
+          `SELECT * FROM print_queue WHERE status = 'queued' ORDER BY created_at ASC LIMIT 10`,
         ).all<any>();
         return json({ jobs: res.results || [] });
       }
@@ -452,7 +621,7 @@ export async function onRequest(context: {
         const jobId = sanitizeId(claimMatch[1]);
         const body = (await request.json().catch(() => ({}))) as { claimedBy?: string };
         const res = await env.DB.prepare(
-          `UPDATE print_queue SET status = 'printing', claimed_by = ?, updated_at = ? WHERE id = ? AND status = 'queued'`
+          `UPDATE print_queue SET status = 'printing', claimed_by = ?, updated_at = ? WHERE id = ? AND status = 'queued'`,
         )
           .bind(String(body.claimedBy || "local-bridge").slice(0, 64), nowIso(), jobId)
           .run();
@@ -471,7 +640,7 @@ export async function onRequest(context: {
         };
         const st = body.status === "failed" ? "failed" : "printed";
         await env.DB.prepare(
-          `UPDATE print_queue SET status = ?, error_msg = ?, updated_at = ? WHERE id = ?`
+          `UPDATE print_queue SET status = ?, error_msg = ?, updated_at = ? WHERE id = ?`,
         )
           .bind(st, body.errorMsg ? String(body.errorMsg).slice(0, 300) : null, nowIso(), jobId)
           .run();
@@ -481,7 +650,7 @@ export async function onRequest(context: {
       const printFileMatch = subPath.match(/^\/bridge\/print-file\/([^/]+)$/);
       if (method === "GET" && printFileMatch) {
         const uuid = sanitizeId(printFileMatch[1]);
-        const obj = await env.R2.get(`prints/${uuid}.jpg`);
+        const obj = await getPrivate(env, `prints/${uuid}.jpg`);
         if (!obj || !obj.body) return json({ error: "Print file not found" }, 404);
         return new Response(obj.body, {
           headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store" },
@@ -491,14 +660,18 @@ export async function onRequest(context: {
       if (method === "POST" && subPath === "/bridge/photos") {
         const form = await request.formData();
         const eventId = sanitizeId(String(form.get("eventId") || ""));
-        const folder = String(form.get("folder") || "").trim().slice(0, 60);
+        const folder = String(form.get("folder") || "")
+          .trim()
+          .slice(0, 60);
         const filename = String(form.get("filename") || "camera.jpg").slice(0, 120);
         const full = form.get("file");
         const thumb = form.get("thumb");
         if (!eventId || !(full instanceof File)) {
           return json({ error: "eventId and file required" }, 400);
         }
-        const evt = await env.DB.prepare(`SELECT id FROM events WHERE id = ?`).bind(eventId).first();
+        const evt = await env.DB.prepare(`SELECT id FROM events WHERE id = ?`)
+          .bind(eventId)
+          .first();
         if (!evt) return json({ error: "Event not found" }, 404);
         if (full.size > MAX_UPLOAD_BYTES) return json({ error: "File too large" }, 413);
         const fullBytes = new Uint8Array(await full.arrayBuffer());
@@ -508,21 +681,21 @@ export async function onRequest(context: {
         const id = `ph-${randomHex(6)}`;
         const fullKey = `private/events/${eventId}/${id}.jpg`;
         const thumbKey = `private/events/${eventId}/${id}_t.jpg`;
-        await env.R2.put(fullKey, fullBytes, {
+        await privateBucket(env).put(fullKey, fullBytes, {
           httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=86400" },
         });
         if (thumb instanceof File && thumb.size <= 2 * 1024 * 1024) {
-          await env.R2.put(thumbKey, new Uint8Array(await thumb.arrayBuffer()), {
+          await privateBucket(env).put(thumbKey, new Uint8Array(await thumb.arrayBuffer()), {
             httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=86400" },
           });
         } else {
-          await env.R2.put(thumbKey, fullBytes, {
+          await privateBucket(env).put(thumbKey, fullBytes, {
             httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=86400" },
           });
         }
         await env.DB.prepare(
           `INSERT INTO source_photos (id, event_id, folder, r2_key, thumb_key, filename, size_bytes, origin, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'bridge', ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'bridge', ?)`,
         )
           .bind(id, eventId, folder, fullKey, thumbKey, filename, fullBytes.length, nowIso())
           .run();
@@ -538,13 +711,21 @@ export async function onRequest(context: {
       return json({ error: "กรุณาเข้าสู่ระบบด้วยรหัส PIN ก่อนใช้งาน" }, 401);
     }
 
+    const ownsEvent = async (eventId: string) =>
+      Boolean(
+        await env
+          .DB!.prepare(`SELECT id FROM events WHERE id = ? AND studio_id = ?`)
+          .bind(eventId, session.studioId)
+          .first(),
+      );
+
     // -------- Authenticated Private Media Proxy --------
     if (method === "GET" && subPath.startsWith("/media/")) {
       const key = decodeURIComponent(subPath.slice("/media/".length));
       if (!key.startsWith("private/") || key.includes("..")) {
         return json({ error: "Forbidden key" }, 403);
       }
-      const obj = await env.R2.get(key);
+      const obj = await getPrivate(env, key);
       if (!obj || !obj.body) return json({ error: "Not found" }, 404);
       return new Response(obj.body, {
         headers: {
@@ -556,13 +737,14 @@ export async function onRequest(context: {
 
     // -------- Events --------
     if (method === "GET" && subPath === "/events") {
+      await background(expireDueEvents(env));
       const res = await env.DB.prepare(
         `SELECT e.*,
            (SELECT COUNT(*) FROM source_photos p WHERE p.event_id = e.id) AS photo_count,
            (SELECT COUNT(*) FROM strips s WHERE s.event_id = e.id AND s.deleted_at IS NULL) AS strip_count
          FROM events e
          WHERE e.studio_id = ?
-         ORDER BY e.archived_at IS NOT NULL ASC, e.created_at DESC`
+         ORDER BY e.archived_at IS NOT NULL ASC, e.created_at DESC`,
       )
         .bind(session.studioId)
         .all<any>();
@@ -579,23 +761,32 @@ export async function onRequest(context: {
         return json({ error: "เฉพาะ Owner เท่านั้นที่สร้างงานใหม่ได้" }, 403);
       }
       const body = (await request.json().catch(() => ({}))) as Record<string, any>;
-      const name = String(body.name || "").trim().slice(0, 100);
+      const name = String(body.name || "")
+        .trim()
+        .slice(0, 100);
       if (!name) return json({ error: "กรุณาระบุชื่องาน" }, 400);
       const id = `evt-${randomHex(4)}`;
-      const dateText = String(body.dateText || "").trim().slice(0, 40);
-      const studioCredit = String(body.studioCredit || "189 Wedding Studio").trim().slice(0, 80);
+      const dateText = String(body.dateText || "")
+        .trim()
+        .slice(0, 40);
+      const studioCredit = String(body.studioCredit || "189 Wedding Studio")
+        .trim()
+        .slice(0, 80);
       const themeAccent = /^#[0-9a-fA-F]{6}$/.test(String(body.themeAccent || ""))
         ? String(body.themeAccent)
         : "#9E7C44";
       const templateId = sanitizeId(String(body.templateId || "postcard-signature"));
       const folders = Array.isArray(body.folders)
-        ? body.folders.map((f: any) => String(f).trim()).filter(Boolean).slice(0, 16)
+        ? body.folders
+            .map((f: any) => String(f).trim())
+            .filter(Boolean)
+            .slice(0, 16)
         : ["พิธีเช้า", "Backdrop", "ฉลองเย็น", "After-Party"];
       const retentionDays = Math.max(0, Math.min(3650, Number(body.retentionDays ?? 30)));
       const expiresAt = addDaysIso(retentionDays);
       await env.DB.prepare(
         `INSERT INTO events (id, studio_id, name, date_text, studio_credit, theme_accent, template_id, folders_json, show_custom_text, title, subtitle, footer_text, watermark_enabled, pdpa_enabled, retention_days, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           id,
@@ -607,14 +798,20 @@ export async function onRequest(context: {
           templateId,
           JSON.stringify(folders),
           body.showCustomText === false ? 0 : 1,
-          String(body.title || name).trim().slice(0, 80),
-          String(body.subtitle || dateText).trim().slice(0, 80),
-          String(body.footerText ?? "ขอบคุณที่มาร่วมงานของเราสองคน").trim().slice(0, 100),
+          String(body.title || name)
+            .trim()
+            .slice(0, 80),
+          String(body.subtitle || dateText)
+            .trim()
+            .slice(0, 80),
+          String(body.footerText ?? "ขอบคุณที่มาร่วมงานของเราสองคน")
+            .trim()
+            .slice(0, 100),
           body.watermarkEnabled === false ? 0 : 1,
           body.pdpaEnabled === false ? 0 : 1,
           retentionDays,
           expiresAt,
-          nowIso()
+          nowIso(),
         )
         .run();
 
@@ -629,9 +826,7 @@ export async function onRequest(context: {
         return json({ error: "เฉพาะ Owner เท่านั้นที่แก้ไขการตั้งค่างานได้" }, 403);
       }
       const id = sanitizeId(eventPatchMatch[1]);
-      const existing = await env.DB.prepare(
-        `SELECT * FROM events WHERE id = ? AND studio_id = ?`
-      )
+      const existing = await env.DB.prepare(`SELECT * FROM events WHERE id = ? AND studio_id = ?`)
         .bind(id, session.studioId)
         .first<any>();
       if (!existing) return json({ error: "ไม่พบงานนี้" }, 404);
@@ -643,18 +838,24 @@ export async function onRequest(context: {
       const expiresAt =
         body.retentionDays !== undefined ? addDaysIso(retentionDays) : existing.expires_at;
       const folders = Array.isArray(body.folders)
-        ? body.folders.map((f: any) => String(f).trim()).filter(Boolean).slice(0, 16)
+        ? body.folders
+            .map((f: any) => String(f).trim())
+            .filter(Boolean)
+            .slice(0, 16)
         : safeFolders(existing.folders_json);
       await env.DB.prepare(
         `UPDATE events SET
            name = ?, date_text = ?, studio_credit = ?, theme_accent = ?,
            template_id = ?, folders_json = ?, title = ?, subtitle = ?, footer_text = ?,
-           watermark_enabled = ?, pdpa_enabled = ?, retention_days = ?, expires_at = ?
-         WHERE id = ? AND studio_id = ?`
+           watermark_enabled = ?, pdpa_enabled = ?, retention_days = ?, expires_at = ?,
+           archived_at = CASE WHEN ? THEN NULL ELSE archived_at END
+         WHERE id = ? AND studio_id = ?`,
       )
         .bind(
           body.name !== undefined ? String(body.name).trim().slice(0, 100) : existing.name,
-          body.dateText !== undefined ? String(body.dateText).trim().slice(0, 40) : existing.date_text,
+          body.dateText !== undefined
+            ? String(body.dateText).trim().slice(0, 40)
+            : existing.date_text,
           body.studioCredit !== undefined
             ? String(body.studioCredit).trim().slice(0, 80)
             : existing.studio_credit,
@@ -664,16 +865,23 @@ export async function onRequest(context: {
           body.templateId ? sanitizeId(String(body.templateId)) : existing.template_id,
           JSON.stringify(folders),
           body.title !== undefined ? String(body.title).trim().slice(0, 80) : existing.title,
-          body.subtitle !== undefined ? String(body.subtitle).trim().slice(0, 80) : existing.subtitle,
+          body.subtitle !== undefined
+            ? String(body.subtitle).trim().slice(0, 80)
+            : existing.subtitle,
           body.footerText !== undefined
             ? String(body.footerText).trim().slice(0, 100)
             : existing.footer_text,
-          body.watermarkEnabled !== undefined ? (body.watermarkEnabled ? 1 : 0) : existing.watermark_enabled,
+          body.watermarkEnabled !== undefined
+            ? body.watermarkEnabled
+              ? 1
+              : 0
+            : existing.watermark_enabled,
           body.pdpaEnabled !== undefined ? (body.pdpaEnabled ? 1 : 0) : existing.pdpa_enabled,
           retentionDays,
           expiresAt,
+          body.retentionDays !== undefined ? 1 : 0,
           id,
-          session.studioId
+          session.studioId,
         )
         .run();
       await syncAlbumToR2(env, id);
@@ -686,56 +894,82 @@ export async function onRequest(context: {
         return json({ error: "เฉพาะ Owner เท่านั้นที่ลบงานได้" }, 403);
       }
       const id = sanitizeId(eventPatchMatch[1]);
-      const existing = await env.DB.prepare(
-        `SELECT id FROM events WHERE id = ? AND studio_id = ?`
-      )
+      const existing = await env.DB.prepare(`SELECT id FROM events WHERE id = ? AND studio_id = ?`)
         .bind(id, session.studioId)
         .first<{ id: string }>();
       if (!existing) return json({ error: "ไม่พบงานนี้" }, 404);
-      const ph = await env.DB.prepare(
-        `SELECT r2_key, thumb_key FROM source_photos WHERE event_id = ?`
-      )
-        .bind(id)
-        .all<{ r2_key: string; thumb_key: string }>();
-      const st = await env.DB.prepare(
-        `SELECT strip_r2_key, print_r2_key, meta_r2_key FROM strips WHERE event_id = ?`
-      )
-        .bind(id)
-        .all<{ strip_r2_key: string; print_r2_key: string | null; meta_r2_key: string }>();
-      // Skip deleting shared R2 demo strips imported from evt-a4f16ebd
-      const isDemo = id === "evt-demo-nonmint";
-      const keys: string[] = [];
-      for (const p of ph.results || []) {
-        if (p.r2_key && !p.r2_key.startsWith("static:")) keys.push(p.r2_key);
-        if (p.thumb_key && !p.thumb_key.startsWith("static:")) keys.push(p.thumb_key);
-      }
-      if (!isDemo) {
-        for (const s of st.results || []) {
-          if (s.strip_r2_key) keys.push(s.strip_r2_key);
-          if (s.print_r2_key) keys.push(s.print_r2_key);
-          if (s.meta_r2_key) keys.push(s.meta_r2_key);
-        }
-      }
-      for (let i = 0; i < keys.length; i += 100) {
-        await env.R2.delete(keys.slice(i, i + 100));
-      }
+      await purgeEventFiles(env, id);
       await env.DB.prepare(`DELETE FROM source_photos WHERE event_id = ?`).bind(id).run();
       await env.DB.prepare(`DELETE FROM strips WHERE event_id = ?`).bind(id).run();
       await env.DB.prepare(`DELETE FROM print_queue WHERE event_id = ?`).bind(id).run();
-      await env.DB.prepare(`DELETE FROM events WHERE id = ? AND studio_id = ?`).bind(id, session.studioId).run();
+      await env.DB.prepare(`DELETE FROM events WHERE id = ? AND studio_id = ?`)
+        .bind(id, session.studioId)
+        .run();
       return json({ ok: true, deletedId: id });
+    }
+
+    // -------- Album cover: publish one chosen photo --------
+    const coverMatch = subPath.match(/^\/events\/([^/]+)\/cover$/);
+    if (method === "POST" && coverMatch) {
+      if (session.role !== "owner") return json({ error: "เฉพาะ Owner เท่านั้นที่ตั้งภาพปกได้" }, 403);
+      const eventId = sanitizeId(coverMatch[1]);
+      const body = (await request.json().catch(() => ({}))) as { photoId?: string };
+      const row = await env.DB.prepare(
+        `SELECT p.r2_key, e.cover_key FROM source_photos p JOIN events e ON e.id = p.event_id
+         WHERE p.id = ? AND p.event_id = ? AND e.studio_id = ?`,
+      )
+        .bind(sanitizeId(String(body.photoId || "")), eventId, session.studioId)
+        .first<{ r2_key: string; cover_key: string | null }>();
+      if (!row) return json({ error: "ไม่พบรูปนี้ในงาน" }, 404);
+      let coverKey = row.r2_key;
+      if (!coverKey.startsWith("static:")) {
+        const src = await getPrivate(env, row.r2_key);
+        if (!src) return json({ error: "ไม่พบไฟล์รูป" }, 404);
+        const ext = row.r2_key.endsWith(".png") ? "png" : "jpg";
+        coverKey = `events/${eventId}/cover_${randomHex(6)}.${ext}`;
+        await env.R2.put(coverKey, await src.arrayBuffer(), {
+          httpMetadata: {
+            contentType: ext === "png" ? "image/png" : "image/jpeg",
+            cacheControl: "public, max-age=86400",
+          },
+        });
+      }
+      await env.DB.prepare(`UPDATE events SET cover_key = ? WHERE id = ?`)
+        .bind(coverKey, eventId)
+        .run();
+      if (
+        row.cover_key &&
+        row.cover_key !== coverKey &&
+        row.cover_key.startsWith(`events/${eventId}/`)
+      ) {
+        await env.R2.delete(row.cover_key);
+      }
+      await syncAlbumToR2(env, eventId);
+      return json({ ok: true, coverUrl: publicKeyUrl(coverKey, r2Base(env)) });
     }
 
     // -------- Source Photos --------
     const evtPhotosMatch = subPath.match(/^\/events\/([^/]+)\/photos$/);
     if (method === "GET" && evtPhotosMatch) {
       const eventId = sanitizeId(evtPhotosMatch[1]);
+      if (!(await ownsEvent(eventId))) return json({ error: "ไม่พบงานนี้" }, 404);
+      const folder = url.searchParams.get("folder") || "";
+      const before = parseBefore(url.searchParams.get("before"));
+      const where = `event_id = ?${folder ? " AND folder = ?" : ""}`;
+      const args = folder ? [eventId, folder] : [eventId];
+      const count = await env.DB.prepare(`SELECT COUNT(*) AS n FROM source_photos WHERE ${where}`)
+        .bind(...args)
+        .first<{ n: number }>();
       const res = await env.DB.prepare(
-        `SELECT * FROM source_photos WHERE event_id = ? ORDER BY created_at DESC LIMIT 400`
+        `SELECT * FROM source_photos WHERE ${where}${
+          before ? " AND (created_at < ? OR (created_at = ? AND id < ?))" : ""
+        } ORDER BY created_at DESC, id DESC LIMIT ${PAGE_SIZE}`,
       )
-        .bind(eventId)
+        .bind(...args, ...(before ? [before[0], before[0], before[1]] : []))
         .all<any>();
-      const photos = (res.results || []).map((r) => ({
+      const rows = res.results || [];
+      const last = rows.length === PAGE_SIZE ? rows[rows.length - 1] : null;
+      const photos = rows.map((r) => ({
         id: r.id,
         eventId: r.event_id,
         folder: r.folder || "",
@@ -752,14 +986,16 @@ export async function onRequest(context: {
           : `/api/media/${r.thumb_key}`,
         createdAt: r.created_at,
       }));
-      return json({ photos });
+      return json({
+        photos,
+        total: Number(count?.n || 0),
+        next: last ? `${last.created_at}|${last.id}` : null,
+      });
     }
 
     if (method === "POST" && evtPhotosMatch) {
       const eventId = sanitizeId(evtPhotosMatch[1]);
-      const evt = await env.DB.prepare(
-        `SELECT id FROM events WHERE id = ? AND studio_id = ?`
-      )
+      const evt = await env.DB.prepare(`SELECT id FROM events WHERE id = ? AND studio_id = ?`)
         .bind(eventId, session.studioId)
         .first();
       if (!evt) return json({ error: "ไม่พบงานนี้" }, 404);
@@ -767,8 +1003,12 @@ export async function onRequest(context: {
       const form = await request.formData();
       const file = form.get("file");
       const thumb = form.get("thumb");
-      const folder = String(form.get("folder") || "").trim().slice(0, 60);
-      const filename = String(form.get("filename") || (file instanceof File ? file.name : "photo.jpg")).slice(0, 120);
+      const folder = String(form.get("folder") || "")
+        .trim()
+        .slice(0, 60);
+      const filename = String(
+        form.get("filename") || (file instanceof File ? file.name : "photo.jpg"),
+      ).slice(0, 120);
       const width = Math.max(0, Number(form.get("width") || 0));
       const height = Math.max(0, Number(form.get("height") || 0));
       if (!(file instanceof File)) return json({ error: "กรุณาแนบไฟล์รูปภาพ" }, 400);
@@ -784,25 +1024,36 @@ export async function onRequest(context: {
       const ext = mime === "image/png" ? "png" : "jpg";
       const fullKey = `private/events/${eventId}/${id}.${ext}`;
       const thumbKey = `private/events/${eventId}/${id}_t.jpg`;
-      await env.R2.put(fullKey, bytes, {
+      await privateBucket(env).put(fullKey, bytes, {
         httpMetadata: { contentType: mime, cacheControl: "private, max-age=604800" },
       });
       if (thumb instanceof File && thumb.size <= 2 * 1024 * 1024) {
         const tb = new Uint8Array(await thumb.arrayBuffer());
-        await env.R2.put(thumbKey, tb, {
+        await privateBucket(env).put(thumbKey, tb, {
           httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=604800" },
         });
       } else {
-        await env.R2.put(thumbKey, bytes, {
+        await privateBucket(env).put(thumbKey, bytes, {
           httpMetadata: { contentType: mime, cacheControl: "private, max-age=604800" },
         });
       }
 
       await env.DB.prepare(
         `INSERT INTO source_photos (id, event_id, folder, r2_key, thumb_key, filename, size_bytes, width, height, origin, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'cloud', ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'cloud', ?)`,
       )
-        .bind(id, eventId, folder, fullKey, thumbKey, filename, bytes.length, width, height, nowIso())
+        .bind(
+          id,
+          eventId,
+          folder,
+          fullKey,
+          thumbKey,
+          filename,
+          bytes.length,
+          width,
+          height,
+          nowIso(),
+        )
         .run();
 
       return json(
@@ -821,7 +1072,7 @@ export async function onRequest(context: {
             createdAt: nowIso(),
           },
         },
-        201
+        201,
       );
     }
 
@@ -830,13 +1081,13 @@ export async function onRequest(context: {
       if (session.role !== "owner") return json({ error: "เฉพาะ Owner เท่านั้นที่ลบรูปได้" }, 403);
       const id = sanitizeId(delPhotoMatch[1]);
       const row = await env.DB.prepare(
-        `SELECT r2_key, thumb_key FROM source_photos WHERE id = ?`
+        `SELECT p.r2_key, p.thumb_key FROM source_photos p JOIN events e ON e.id = p.event_id WHERE p.id = ? AND e.studio_id = ?`,
       )
-        .bind(id)
+        .bind(id, session.studioId)
         .first<{ r2_key: string; thumb_key: string }>();
       if (!row) return json({ error: "ไม่พบรูป" }, 404);
       const delKeys = [row.r2_key, row.thumb_key].filter((k) => k && !k.startsWith("static:"));
-      if (delKeys.length > 0) await env.R2.delete(delKeys);
+      if (delKeys.length > 0) await deleteKeys(env, delKeys);
       await env.DB.prepare(`DELETE FROM source_photos WHERE id = ?`).bind(id).run();
       return json({ ok: true });
     }
@@ -845,18 +1096,31 @@ export async function onRequest(context: {
     const evtStripsMatch = subPath.match(/^\/events\/([^/]+)\/strips$/);
     if (method === "GET" && evtStripsMatch) {
       const eventId = sanitizeId(evtStripsMatch[1]);
+      if (!(await ownsEvent(eventId))) return json({ error: "ไม่พบงานนี้" }, 404);
       const pub = r2Base(env);
+      const before = parseBefore(url.searchParams.get("before"));
+      const count = await env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM strips WHERE event_id = ? AND deleted_at IS NULL`,
+      )
+        .bind(eventId)
+        .first<{ n: number }>();
       const res = await env.DB.prepare(
         `SELECT s.*,
            (SELECT status FROM print_queue q WHERE q.strip_uuid = s.uuid ORDER BY q.created_at DESC LIMIT 1) AS print_status
          FROM strips s
-         WHERE s.event_id = ? AND s.deleted_at IS NULL
-         ORDER BY s.created_at DESC LIMIT 200`
+         WHERE s.event_id = ? AND s.deleted_at IS NULL${
+           before ? " AND (s.created_at < ? OR (s.created_at = ? AND s.id < ?))" : ""
+         }
+         ORDER BY s.created_at DESC, s.id DESC LIMIT ${PAGE_SIZE}`,
       )
-        .bind(eventId)
+        .bind(eventId, ...(before ? [before[0], before[0], before[1]] : []))
         .all<any>();
+      const rows = res.results || [];
+      const last = rows.length === PAGE_SIZE ? rows[rows.length - 1] : null;
       return json({
-        strips: (res.results || []).map((r) => ({
+        total: Number(count?.n || 0),
+        next: last ? `${last.created_at}|${last.id}` : null,
+        strips: rows.map((r) => ({
           id: r.id,
           uuid: r.uuid,
           eventId: r.event_id,
@@ -873,9 +1137,7 @@ export async function onRequest(context: {
 
     if (method === "POST" && evtStripsMatch) {
       const eventId = sanitizeId(evtStripsMatch[1]);
-      const evtRow = await env.DB.prepare(
-        `SELECT * FROM events WHERE id = ? AND studio_id = ?`
-      )
+      const evtRow = await env.DB.prepare(`SELECT * FROM events WHERE id = ? AND studio_id = ?`)
         .bind(eventId, session.studioId)
         .first<any>();
       if (!evtRow) return json({ error: "ไม่พบงานนี้" }, 404);
@@ -898,7 +1160,9 @@ export async function onRequest(context: {
         ? rawUuid
         : `${randomHex(4)}-${randomHex(2)}`;
       const templateId = sanitizeId(String(form.get("templateId") || evt.templateId));
-      const folder = String(form.get("folder") || "").trim().slice(0, 60);
+      const folder = String(form.get("folder") || "")
+        .trim()
+        .slice(0, 60);
       const filter = sanitizeId(String(form.get("filter") || "original"));
       const printNow = form.get("printNow") === "true" || form.get("printNow") === "1";
       const copies = Math.max(1, Math.min(10, Number(form.get("copies") || 1)));
@@ -907,54 +1171,101 @@ export async function onRequest(context: {
 
       const stripKey = `strips/${uuid}.jpg`;
       const metaKey = `meta/${uuid}.json`;
-      await env.R2.put(stripKey, stripBytes, {
-        httpMetadata: { contentType: "image/jpeg", cacheControl: "public, max-age=2592000" },
-      });
+
+      // Reserve the code before writing any file, so a repeated code can never replace someone's photo.
+      const id = `str-${randomHex(6)}`;
+      const taken = await env.R2.head(stripKey);
+      const reserved = taken
+        ? null
+        : await env.DB.prepare(
+            `INSERT OR IGNORE INTO strips (id, uuid, event_id, template_id, folder, strip_r2_key, meta_r2_key, strip_bytes, filter, created_at, deleted_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+          )
+            .bind(
+              id,
+              uuid,
+              eventId,
+              templateId,
+              folder,
+              stripKey,
+              metaKey,
+              stripBytes.length,
+              filter,
+              nowIso(),
+            )
+            .run();
+      if (!reserved || (reserved.meta?.changes ?? 0) === 0) {
+        return json({ error: "รหัสภาพนี้ถูกใช้แล้ว ระบบจะสร้างรหัสใหม่ให้", code: "UUID_TAKEN" }, 409);
+      }
 
       let printKey: string | null = null;
       let printLen = 0;
-      if (printFile instanceof File && printFile.size <= MAX_UPLOAD_BYTES) {
-        const pb = new Uint8Array(await printFile.arrayBuffer());
-        if (isValidImageMagic(pb, "image/jpeg")) {
-          printKey = `prints/${uuid}.jpg`;
-          printLen = pb.length;
-          await env.R2.put(printKey, pb, {
-            httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=604800" },
-          });
+      try {
+        await env.R2.put(stripKey, stripBytes, {
+          httpMetadata: { contentType: "image/jpeg", cacheControl: "public, max-age=2592000" },
+        });
+
+        if (printFile instanceof File && printFile.size <= MAX_UPLOAD_BYTES) {
+          const pb = new Uint8Array(await printFile.arrayBuffer());
+          if (isValidImageMagic(pb, "image/jpeg")) {
+            printKey = `prints/${uuid}.jpg`;
+            printLen = pb.length;
+            await privateBucket(env).put(printKey, pb, {
+              httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=604800" },
+            });
+          }
         }
+
+        const metaJson = JSON.stringify({
+          uuid,
+          eventId,
+          title: evt.showCustomText && evt.title ? evt.title : evt.name,
+          dateText: evt.dateText,
+          studioCredit: evt.studioCredit,
+          themeAccent: evt.themeAccent,
+          logoUrl: evt.logoUrl,
+          pdpaEnabled: evt.pdpaEnabled,
+          expiresAt: evt.expiresAt,
+          folder,
+        });
+        await env.R2.put(metaKey, metaJson, {
+          httpMetadata: {
+            contentType: "application/json; charset=utf-8",
+            cacheControl: "public, max-age=3600",
+          },
+        });
+
+        await env.DB.prepare(
+          `UPDATE strips SET print_r2_key = ?, print_bytes = ?, deleted_at = NULL WHERE id = ?`,
+        )
+          .bind(printKey, printLen, id)
+          .run();
+      } catch (err) {
+        await deleteKeys(env, [stripKey, metaKey, `prints/${uuid}.jpg`]).catch(() => {});
+        await env.DB.prepare(`DELETE FROM strips WHERE id = ?`).bind(id).run();
+        throw err;
       }
-
-      const metaJson = JSON.stringify({
-        uuid,
-        title: evt.showCustomText && evt.title ? evt.title : evt.name,
-        dateText: evt.dateText,
-        studioCredit: evt.studioCredit,
-        themeAccent: evt.themeAccent,
-        logoUrl: evt.logoUrl,
-        pdpaEnabled: evt.pdpaEnabled,
-        expiresAt: evt.expiresAt,
-        folder,
-      });
-      await env.R2.put(metaKey, metaJson, {
-        httpMetadata: { contentType: "application/json; charset=utf-8", cacheControl: "public, max-age=3600" },
-      });
-
-      const id = `str-${randomHex(6)}`;
-      await env.DB.prepare(
-        `INSERT INTO strips (id, uuid, event_id, template_id, folder, strip_r2_key, print_r2_key, meta_r2_key, strip_bytes, print_bytes, filter, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-        .bind(id, uuid, eventId, templateId, folder, stripKey, printKey, metaKey, stripBytes.length, printLen, filter, nowIso())
-        .run();
 
       let queuedJobId: string | null = null;
       if (printNow && printKey) {
         queuedJobId = `pq-${randomHex(6)}`;
         await env.DB.prepare(
           `INSERT INTO print_queue (id, studio_id, event_id, strip_uuid, print_r2_key, copies, width_px, height_px, dpi, status, requested_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 300, 'queued', ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 300, 'queued', ?, ?, ?)`,
         )
-          .bind(queuedJobId, session.studioId, eventId, uuid, printKey, copies, widthPx, heightPx, session.role, nowIso(), nowIso())
+          .bind(
+            queuedJobId,
+            session.studioId,
+            eventId,
+            uuid,
+            printKey,
+            copies,
+            widthPx,
+            heightPx,
+            session.role,
+            nowIso(),
+            nowIso(),
+          )
           .run();
       }
 
@@ -970,17 +1281,36 @@ export async function onRequest(context: {
           printQueueId: queuedJobId,
           printStatus: queuedJobId ? "queued" : "qr_only",
         },
-        201
+        201,
       );
     }
 
     // -------- Hybrid Print Queue View (Staff + Owner) --------
+    const printActionMatch = subPath.match(/^\/print-queue\/([^/]+)\/(retry|cancel)$/);
+    if (method === "POST" && printActionMatch) {
+      const retry = printActionMatch[2] === "retry";
+      const res = await env.DB.prepare(
+        `UPDATE print_queue SET status = ?, error_msg = NULL, claimed_by = NULL, updated_at = ?
+         WHERE id = ? AND studio_id = ? AND status IN (${retry ? "'failed','check','cancelled'" : "'queued','failed','check'"})`,
+      )
+        .bind(
+          retry ? "queued" : "cancelled",
+          nowIso(),
+          sanitizeId(printActionMatch[1]),
+          session.studioId,
+        )
+        .run();
+      if ((res.meta?.changes ?? 0) === 0) return json({ error: "สถานะงานพิมพ์เปลี่ยนไปแล้ว" }, 409);
+      return json({ ok: true });
+    }
+
     if (method === "GET" && subPath === "/print-queue") {
+      await flagStalePrints(env);
       const res = await env.DB.prepare(
         `SELECT q.*, e.name AS event_name FROM print_queue q
          LEFT JOIN events e ON e.id = q.event_id
          WHERE q.studio_id = ?
-         ORDER BY q.created_at DESC LIMIT 80`
+         ORDER BY q.created_at DESC LIMIT 80`,
       )
         .bind(session.studioId)
         .all<any>();
@@ -1002,7 +1332,7 @@ export async function onRequest(context: {
              (SELECT COALESCE(SUM(p.size_bytes), 0) FROM source_photos p JOIN events e ON e.id = p.event_id WHERE e.studio_id = ? AND p.r2_key NOT LIKE 'static:%') AS photos_bytes,
              (SELECT COUNT(*) FROM strips s JOIN events e ON e.id = s.event_id WHERE e.studio_id = ? AND s.deleted_at IS NULL) AS strips_count,
              (SELECT COALESCE(SUM(s.strip_bytes + s.print_bytes), 0) FROM strips s JOIN events e ON e.id = s.event_id WHERE e.studio_id = ? AND s.deleted_at IS NULL) AS strips_bytes,
-             (SELECT COUNT(*) FROM print_queue WHERE studio_id = ? AND status = 'queued') AS queued_prints`
+             (SELECT COUNT(*) FROM print_queue WHERE studio_id = ? AND status = 'queued') AS queued_prints`,
         )
           .bind(
             session.studioId,
@@ -1012,7 +1342,7 @@ export async function onRequest(context: {
             session.studioId,
             session.studioId,
             session.studioId,
-            session.studioId
+            session.studioId,
           )
           .first<any>();
 
@@ -1032,66 +1362,54 @@ export async function onRequest(context: {
       if (method === "POST" && subPath === "/admin/retention/cleanup") {
         const dryRun = url.searchParams.get("dryRun") === "1";
         const expired = await env.DB.prepare(
-          `SELECT id, name, expires_at FROM events WHERE studio_id = ? AND expires_at IS NOT NULL AND expires_at < ?`
+          `SELECT id FROM events WHERE studio_id = ? AND archived_at IS NULL AND expires_at IS NOT NULL AND expires_at < ?`,
         )
           .bind(session.studioId, nowIso())
-          .all<{ id: string; name: string; expires_at: string }>();
+          .all<{ id: string }>();
         const evtList = expired.results || [];
-        let photosToDelete = 0;
-        let stripsToDelete = 0;
-        let freedBytes = 0;
-
+        const sum: PurgeCounts = { photos: 0, strips: 0, bytes: 0 };
         for (const ev of evtList) {
-          const ph = await env.DB.prepare(
-            `SELECT id, r2_key, thumb_key, size_bytes FROM source_photos WHERE event_id = ?`
-          )
-            .bind(ev.id)
-            .all<{ id: string; r2_key: string; thumb_key: string; size_bytes: number }>();
-          const st = await env.DB.prepare(
-            `SELECT id, strip_r2_key, print_r2_key, meta_r2_key, strip_bytes, print_bytes FROM strips WHERE event_id = ? AND deleted_at IS NULL`
-          )
-            .bind(ev.id)
-            .all<any>();
-
-          const pRows = ph.results || [];
-          const sRows = st.results || [];
-          photosToDelete += pRows.length;
-          stripsToDelete += sRows.length;
-          for (const p of pRows) freedBytes += Number(p.size_bytes || 0);
-          for (const s of sRows) freedBytes += Number(s.strip_bytes || 0) + Number(s.print_bytes || 0);
-
-          if (!dryRun) {
-            const keys: string[] = [];
-            for (const p of pRows) {
-              if (p.r2_key && !p.r2_key.startsWith("static:")) keys.push(p.r2_key);
-              if (p.thumb_key && !p.thumb_key.startsWith("static:")) keys.push(p.thumb_key);
-            }
-            for (const s of sRows) {
-              if (s.strip_r2_key) keys.push(s.strip_r2_key);
-              if (s.print_r2_key) keys.push(s.print_r2_key);
-              if (s.meta_r2_key) keys.push(s.meta_r2_key);
-            }
-            for (let i = 0; i < keys.length; i += 100) {
-              await env.R2.delete(keys.slice(i, i + 100));
-            }
-            await env.DB.prepare(`DELETE FROM source_photos WHERE event_id = ?`).bind(ev.id).run();
-            await env.DB.prepare(`UPDATE strips SET deleted_at = ? WHERE event_id = ? AND deleted_at IS NULL`)
-              .bind(nowIso(), ev.id)
-              .run();
-            await env.DB.prepare(`UPDATE events SET archived_at = ? WHERE id = ?`)
-              .bind(nowIso(), ev.id)
-              .run();
-            await syncAlbumToR2(env, ev.id);
-          }
+          const c = dryRun
+            ? await purgeEventFiles(env, ev.id, true)
+            : await expireEvent(env, ev.id);
+          sum.photos += c.photos;
+          sum.strips += c.strips;
+          sum.bytes += c.bytes;
         }
 
         return json({
           dryRun,
           expiredEvents: evtList.length,
-          photosDeleted: photosToDelete,
-          stripsDeleted: stripsToDelete,
-          freedBytes,
+          photosDeleted: sum.photos,
+          stripsDeleted: sum.strips,
+          freedBytes: sum.bytes,
         });
+      }
+
+      // Move originals and print files out of the public bucket, a page at a time.
+      if (method === "POST" && subPath === "/admin/move-private") {
+        if (!env.R2_PRIVATE) return json({ error: "ยังไม่ได้ผูก bucket ส่วนตัว (R2_PRIVATE)" }, 400);
+        const after = url.searchParams.get("after") || "";
+        const res = await env.DB.prepare(
+          `SELECT k FROM (
+             SELECT r2_key AS k FROM source_photos UNION SELECT thumb_key FROM source_photos
+             UNION SELECT print_r2_key FROM strips WHERE print_r2_key IS NOT NULL
+           ) WHERE k > ? AND k NOT LIKE 'static:%' ORDER BY k LIMIT 60`,
+        )
+          .bind(after)
+          .all<{ k: string }>();
+        const keys = (res.results || []).map((r) => r.k);
+        let moved = 0;
+        for (const key of keys) {
+          const obj = await env.R2.get(key);
+          if (!obj) continue;
+          await env.R2_PRIVATE.put(key, await obj.arrayBuffer(), {
+            httpMetadata: obj.httpMetadata,
+          });
+          await env.R2.delete(key);
+          moved++;
+        }
+        return json({ ok: true, moved, next: keys.length === 60 ? keys[keys.length - 1] : null });
       }
 
       if (method === "POST" && subPath === "/admin/seed-demo") {
@@ -1129,26 +1447,19 @@ export async function onRequest(context: {
           ["afterparty_06_sunset_veil_kiss.jpg", "After-Party"],
         ];
 
-        // Pull cover & 6 real wedding strips from existing R2 album if present
-        let coverKey: string | null = null;
-        let importedStrips = 0;
-        let existingAlbumItems: Array<{ uuid: string; folder?: string; createdAt?: string }> = [];
-        try {
-          const albObj = await env.R2.get("albums/evt-a4f16ebd.json");
-          if (albObj) {
-            const alb = JSON.parse(new TextDecoder().decode(await albObj.arrayBuffer())) as any;
-            const pub = r2Base(env);
-            if (alb.coverUrl && pub && String(alb.coverUrl).startsWith(pub + "/")) {
-              coverKey = String(alb.coverUrl).slice(pub.length + 1);
-            }
-            if (Array.isArray(alb.items)) existingAlbumItems = alb.items;
-          }
-        } catch {}
+        // The demo uses bundled sample photos only. Older versions borrowed cards from a real event.
+        const coverKey = "static:/demo-photos/afterparty_06_sunset_veil_kiss.jpg";
+        await env.DB.prepare(`DELETE FROM strips WHERE event_id = ? AND id LIKE 'str-demo-%'`)
+          .bind(DEMO_EVT_ID)
+          .run();
+        await env.DB.prepare(`UPDATE events SET cover_key = ? WHERE id = ?`)
+          .bind(coverKey, DEMO_EVT_ID)
+          .run();
 
         await env.DB.prepare(
           `INSERT OR IGNORE INTO events
              (id, studio_id, name, date_text, studio_credit, theme_accent, template_id, folders_json, show_custom_text, title, subtitle, footer_text, watermark_enabled, pdpa_enabled, cover_key, retention_days, expires_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1, 1, ?, 0, NULL, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 1, 1, ?, 0, NULL, ?)`,
         )
           .bind(
             DEMO_EVT_ID,
@@ -1163,7 +1474,7 @@ export async function onRequest(context: {
             "20 . 12 . 2026",
             "ขอบคุณที่มาร่วมยินดีในวันสำคัญของเรา",
             coverKey,
-            nowIso()
+            nowIso(),
           )
           .run();
 
@@ -1173,7 +1484,7 @@ export async function onRequest(context: {
           const ts = new Date(Date.now() - (DEMO_PHOTOS.length - i) * 1000).toISOString();
           await env.DB.prepare(
             `INSERT OR IGNORE INTO source_photos (id, event_id, folder, r2_key, thumb_key, filename, size_bytes, width, height, origin, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, 0, 1200, 900, 'demo', ?)`
+             VALUES (?, ?, ?, ?, ?, ?, 0, 1200, 900, 'demo', ?)`,
           )
             .bind(
               pid,
@@ -1182,29 +1493,9 @@ export async function onRequest(context: {
               `static:/demo-photos/${fname}`,
               `static:/demo-photos/thumbs/${fname}`,
               fname,
-              ts
+              ts,
             )
             .run();
-        }
-
-        for (const item of existingAlbumItems) {
-          if (!item?.uuid) continue;
-          const sid = `str-demo-${sanitizeId(item.uuid)}`;
-          const res = await env.DB.prepare(
-            `INSERT OR IGNORE INTO strips (id, uuid, event_id, template_id, folder, strip_r2_key, meta_r2_key, strip_bytes, print_bytes, filter, created_at)
-             VALUES (?, ?, ?, 'postcard-signature', ?, ?, ?, 0, 0, 'original', ?)`
-          )
-            .bind(
-              sid,
-              sanitizeId(item.uuid),
-              DEMO_EVT_ID,
-              String(item.folder || "Backdrop"),
-              `strips/${sanitizeId(item.uuid)}.jpg`,
-              `meta/${sanitizeId(item.uuid)}.json`,
-              item.createdAt || nowIso()
-            )
-            .run();
-          if ((res.meta?.changes ?? 0) > 0) importedStrips++;
         }
 
         await syncAlbumToR2(env, DEMO_EVT_ID);
@@ -1212,7 +1503,6 @@ export async function onRequest(context: {
           ok: true,
           eventId: DEMO_EVT_ID,
           photosSeeded: DEMO_PHOTOS.length,
-          stripsImported: importedStrips,
         });
       }
 
@@ -1223,7 +1513,9 @@ export async function onRequest(context: {
 
       if (method === "POST" && subPath === "/admin/studios") {
         const body = (await request.json().catch(() => ({}))) as Record<string, any>;
-        const name = String(body.name || "").trim().slice(0, 80);
+        const name = String(body.name || "")
+          .trim()
+          .slice(0, 80);
         const slug = String(body.domainSlug || "")
           .toLowerCase()
           .replace(/[^a-z0-9-]/g, "")
@@ -1232,16 +1524,20 @@ export async function onRequest(context: {
         const id = `stu-${randomHex(4)}`;
         await env.DB.prepare(
           `INSERT INTO studios (id, name, credit_text, domain_slug, default_retention_days, theme_accent, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             id,
             name,
-            String(body.creditText || name).trim().slice(0, 80),
+            String(body.creditText || name)
+              .trim()
+              .slice(0, 80),
             slug,
             Math.max(1, Math.min(3650, Number(body.defaultRetentionDays ?? 30))),
-            /^#[0-9a-fA-F]{6}$/.test(String(body.themeAccent || "")) ? String(body.themeAccent) : "#9E7C44",
-            nowIso()
+            /^#[0-9a-fA-F]{6}$/.test(String(body.themeAccent || ""))
+              ? String(body.themeAccent)
+              : "#9E7C44",
+            nowIso(),
           )
           .run();
         return json({ ok: true, id }, 201);

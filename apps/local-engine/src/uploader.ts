@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import type { UploadStatus } from "@backdrop/shared";
 import { cloudEnabled, config } from "./config.js";
 import {
@@ -9,7 +9,7 @@ import {
   getEventMediaFilename,
   getPendingUploadJobs,
   getPrintJobById,
-  getStudioSettings,
+  getEventTitle,
   listPrintJobs,
   recoverStuckUploads,
   updateUploadStatus,
@@ -49,8 +49,7 @@ export async function syncCloudAlbumSnapshot(
   }
   const pubBase = config.r2.publicUrl.replace(/\/+$/, "");
   const evt = (eventId ? getEventById(eventId) : null) || getActiveEvent();
-  const settings = getStudioSettings();
-  const jobs = listPrintJobs(500, evt.id).filter((j) => j.uploadStatus === "uploaded");
+  const jobs = listPrintJobs(5000, evt.id).filter((j) => j.uploadStatus === "uploaded");
 
   // Upload cover banner & logo PNG if present locally
   let coverUrl: string | null = null;
@@ -97,10 +96,7 @@ export async function syncCloudAlbumSnapshot(
 
   const payload = {
     id: evt.id,
-    title:
-      settings.branding.showCustomText && settings.branding.title
-        ? settings.branding.title
-        : evt.name,
+    title: getEventTitle(evt),
     dateText: evt.dateText || "",
     studioCredit: evt.studioCredit || "189 Wedding Studio",
     themeAccent: /^#[0-9a-fA-F]{6}$/.test(evt.themeAccent) ? evt.themeAccent : "#9E7C44",
@@ -128,16 +124,11 @@ export async function syncCloudAlbumSnapshot(
       CacheControl: "public, max-age=30",
     })
   );
-  await s3Client.send(
-    new PutObjectCommand({
-      Bucket: config.r2.bucket,
-      Key: "albums/latest.json",
-      Body: jsonBody,
-      ContentType: "application/json; charset=utf-8",
-      CacheControl: "public, max-age=30",
-    })
-  );
-  console.log(`[CloudSync] Updated albums/${evt.id}.json & albums/latest.json (${jobs.length} items)`);
+  // "latest" used to expose whichever couple synced last to every guest. Remove any old copy.
+  await s3Client
+    .send(new DeleteObjectCommand({ Bucket: config.r2.bucket, Key: "albums/latest.json" }))
+    .catch(() => {});
+  console.log(`[CloudSync] Updated albums/${evt.id}.json (${jobs.length} items)`);
   return { ok: true, key: `albums/${evt.id}.json`, count: jobs.length };
 }
 
@@ -200,7 +191,6 @@ export function startCloudSyncWorker(
             const evt =
               (fullJob?.eventId ? getEventById(fullJob.eventId) : null) ||
               getActiveEvent();
-            const settings = getStudioSettings();
             let logoPathKey: string | null = null;
             const logoFile = getEventMediaFilename(evt.id, "logo");
             if (logoFile) {
@@ -221,10 +211,8 @@ export function startCloudSyncWorker(
             }
             const metaPayload = {
               uuid: job.uuid,
-              title:
-                settings.branding.showCustomText && settings.branding.title
-                  ? settings.branding.title
-                  : evt.name,
+              eventId: evt.id,
+              title: getEventTitle(evt),
               dateText: evt.dateText || "",
               studioCredit: evt.studioCredit || "189 Wedding Studio",
               themeAccent: /^#[0-9a-fA-F]{6}$/.test(evt.themeAccent)

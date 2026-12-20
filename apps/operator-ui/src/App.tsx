@@ -18,42 +18,8 @@ import {
   type TemplateConfig,
   type TemplateSummary,
 } from "@backdrop/shared";
-import {
-  IconAlert,
-  IconCamera,
-  IconCheck,
-  IconChevronLeft,
-  IconChevronRight,
-  IconCrop,
-  IconExpand,
-  IconEye,
-  IconEyeOff,
-  IconFrameMark,
-  IconGrid,
-  IconGridCompact,
-  IconLoader,
-  IconLock,
-  IconMinus,
-  IconMoon,
-  IconPlay,
-  IconPlus,
-  IconPrinter,
-  IconQr,
-  IconRefresh,
-  IconSearch,
-  IconSettings,
-  IconShuffle,
-  IconSparkles,
-  IconSun,
-  IconTrash,
-  IconUnlock,
-  IconUpload,
-  IconX,
-} from "./components/Icons";
-import {
-  buildCombinedCssFilter,
-  LiveStripPreview,
-} from "./components/LiveStripPreview";
+import { IconExpand, IconUnlock } from "./components/Icons";
+import { LiveStripPreview } from "./components/LiveStripPreview";
 import { QrModal } from "./components/QrModal";
 import { LightboxModal } from "./components/LightboxModal";
 import { HealthPopover } from "./components/HealthPopover";
@@ -61,7 +27,8 @@ import { StudioSettingsModal } from "./components/StudioSettingsModal";
 import { FrameBuilderModal } from "./components/FrameBuilderModal";
 import { PrintPreviewModal } from "./components/PrintPreviewModal";
 import { LoginScreen } from "./components/LoginScreen";
-import { StudioLeftRail, type RailAction } from "./components/StudioLeftRail";
+import { SlotEditor } from "./components/SlotEditor";
+import { jobStatusText, stationText } from "./lib/words";
 import { NewEventWizardModal } from "./components/NewEventWizardModal";
 import { ToastContainer, type ToastMessage } from "./components/ToastContainer";
 import { apiFetch, clearAuthToken, getAuthToken, setAuthToken } from "./lib/auth";
@@ -73,23 +40,37 @@ const ENGINE_URL =
 type AppMode = "operator" | "cowork" | "gallery";
 type JobFilter = "all" | "awaiting" | "pending" | "done" | "failed";
 type PhotoPrintFilter = "all" | "unprinted" | "printed" | "flagged";
-type MobileView = "photos" | "compose" | "queue";
 
 const DEFAULT_ADJ: SlotAdjustment = { offsetX: 0, offsetY: 0, zoom: 1, fit: "cover" };
 
 const FILTER_OPTIONS: Array<{ id: PhotoFilter; label: string }> = [
-  { id: "original", label: "Original" },
-  { id: "warm", label: "Warm" },
-  { id: "bw", label: "B&W" },
-  { id: "fade", label: "Fade" },
+  { id: "original", label: "ธรรมชาติ" },
+  { id: "warm", label: "อุ่น" },
+  { id: "bw", label: "ขาวดำ" },
+  { id: "fade", label: "ฟิล์ม" },
 ];
 
 const PHOTO_LAB_PRESETS: Array<{ id: string; label: string; value: PhotoLabSettings }> = [
-  { id: "natural", label: "Natural", value: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0 } },
-  { id: "korean", label: "Korean Glow", value: { brightness: 10, contrast: -6, warmth: -2, saturation: -8, softGlow: 20 } },
-  { id: "bright", label: "Soft Bright", value: { brightness: 12, contrast: 4, warmth: 4, saturation: 0, softGlow: 14 } },
-  { id: "film", label: "Film Warm", value: { brightness: 4, contrast: 8, warmth: 16, saturation: -6, softGlow: 8 } },
+  { id: "natural", label: "ไม่ปรับ", value: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0 } },
+  { id: "korean", label: "ผิวนุ่ม", value: { brightness: 10, contrast: -6, warmth: -2, saturation: -8, softGlow: 20 } },
+  { id: "bright", label: "สว่างใส", value: { brightness: 12, contrast: 4, warmth: 4, saturation: 0, softGlow: 14 } },
+  { id: "film", label: "ฟิล์มอุ่น", value: { brightness: 4, contrast: 8, warmth: 16, saturation: -6, softGlow: 8 } },
 ];
+
+const LAB_SLIDERS = [
+  ["brightness", "ความสว่าง", 30],
+  ["contrast", "คอนทราสต์", 30],
+  ["warmth", "โทนอุ่น", 30],
+  ["saturation", "ความสดสี", 50],
+  ["softGlow", "ความนุ่ม", 40],
+] as const;
+
+const FLAG_TEXT: Record<string, string> = {
+  blurry: "อาจเบลอ",
+  duplicate: "อาจซ้ำ",
+  dark: "มืด",
+  bright: "สว่างเกิน",
+};
 
 const DEFAULT_SETTINGS: StudioSettings = {
   activeTemplateId: "wedding-classic",
@@ -163,7 +144,10 @@ export default function App() {
     new URLSearchParams(window.location.search).get("kiosk") === "1";
 
   const [mode, setMode] = useState<AppMode>(initialMode);
-  const [mobileView, setMobileView] = useState<MobileView>("photos");
+  const [view, setView] = useState<"photos" | "sent">("photos");
+  const [findOpen, setFindOpen] = useState(false);
+  const [removingJobId, setRemovingJobId] = useState<string | null>(null);
+  const [pinNoteHidden, setPinNoteHidden] = useState(() => localStorage.getItem("189_pin_note") === "off");
   const [kioskLocked, setKioskLocked] = useState<boolean>(initialKiosk);
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [pinInput, setPinInput] = useState("");
@@ -184,13 +168,6 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"frame" | "event" | "printer" | "system">("frame");
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem("189_rail_collapsed") === "1";
-    } catch {
-      return false;
-    }
-  });
   const [comparingOriginal, setComparingOriginal] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -217,17 +194,14 @@ export default function App() {
   const [copies, setCopies] = useState(1);
   const [printImmediately, setPrintImmediately] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [panelTab, setPanelTab] = useState<"compose" | "queue">("compose");
 
   // Photo grid UX state
   const [photoSearch, setPhotoSearch] = useState("");
   const [photoPrintFilter, setPhotoPrintFilter] = useState<PhotoPrintFilter>("all");
   const [photoFolderFilter, setPhotoFolderFilter] = useState<string>("");
   const [auditingPhotos, setAuditingPhotos] = useState(false);
-  const [addingZone, setAddingZone] = useState(false);
   const [quickZoneName, setQuickZoneName] = useState("");
   const [photoSort, setPhotoSort] = useState<"newest" | "oldest">("newest");
-  const [density, setDensity] = useState<"comfortable" | "compact">("comfortable");
   const [newPhotoIds, setNewPhotoIds] = useState<Set<string>>(new Set());
 
   // Queue & gallery filter state
@@ -286,10 +260,22 @@ export default function App() {
     setActiveSlotIndex(null);
   }, [requiredSlots]);
 
+  // Photos picked for one couple must never end up on the next couple's card.
+  const cardEventId = useRef(settings.activeEventId);
+  useEffect(() => {
+    if (cardEventId.current === settings.activeEventId) return;
+    cardEventId.current = settings.activeEventId;
+    setSlots((prev) => prev.map(() => null));
+    setAdjustments((prev) => prev.map(() => ({ ...DEFAULT_ADJ })));
+    setEditingCropIndex(null);
+    setPhotoFolderFilter("");
+  }, [settings.activeEventId]);
+
   const toggleDarkMode = useCallback(() => {
     setDarkMode((prev) => {
       const next = !prev;
       document.documentElement.classList.toggle("dark", next);
+      document.documentElement.dataset.theme = next ? "dark" : "light";
       try {
         localStorage.setItem("backdrop-theme", next ? "dark" : "light");
       } catch {
@@ -392,7 +378,7 @@ export default function App() {
       } catch {
         if (!active) return;
         setAuthChecked(true);
-        pushToast("ไม่สามารถเชื่อมต่อ Local Engine ได้", "error");
+        pushToast("ติดต่อโน้ตบุ๊กหน้างานไม่ได้ ตรวจว่าเปิด START_STUDIO.bat แล้ว", "error");
       }
     };
     void boot();
@@ -405,7 +391,7 @@ export default function App() {
     if (!authChecked || !authStatus?.authenticated) return;
 
     fetchAll(authStatus.role).catch(() => {
-      pushToast("ไม่สามารถโหลดข้อมูลจาก Local Engine ได้", "error");
+      pushToast("โหลดข้อมูลจากโน้ตบุ๊กหน้างานไม่ได้", "error");
     });
 
     const socket = io(ENGINE_URL, {
@@ -439,7 +425,7 @@ export default function App() {
     socket.on("job:created", (job: PrintJobRecord) => {
       setJobs((prev) => [job, ...prev.filter((x) => x.id !== job.id)]);
       if (job.printStatus === "awaiting_approval" && authStatus.role === "operator") {
-        pushToast(`มีงานใหม่จาก Cowork รออนุมัติ #${job.uuid}`, "accent");
+        pushToast(`ผู้ช่วยส่งงานมารออนุมัติ #${job.uuid}`, "accent");
       }
     });
 
@@ -603,23 +589,11 @@ export default function App() {
     ? visiblePhotos.findIndex((p) => p.id === lightboxPhotoId)
     : -1;
   const lightboxPhoto = lightboxIndex >= 0 ? visiblePhotos[lightboxIndex] : null;
-  const latestJob = jobs[0] ?? null;
 
-  const remainingSheets = health
-    ? Math.max(0, health.paperCapacity - health.totalPrintedSheets)
-    : null;
-  const lowPaper = remainingSheets !== null && remainingSheets <= 50;
   const lowDisk =
     health?.freeDiskGb !== null &&
     health?.freeDiskGb !== undefined &&
     health.freeDiskGb < 2;
-
-  const labModified =
-    photoLab.brightness !== 0 ||
-    photoLab.contrast !== 0 ||
-    photoLab.warmth !== 0 ||
-    photoLab.saturation !== 0 ||
-    photoLab.softGlow !== 0;
 
   // Actions
   const togglePhotoSelection = useCallback(
@@ -785,20 +759,6 @@ export default function App() {
     [pushToast]
   );
 
-  const handleCreateEvent = useCallback(
-    async (input: { name: string; dateText: string; studioCredit: string }) => {
-      const res = await apiFetch(`${ENGINE_URL}/api/events`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...input, activate: true }),
-      });
-      if (!res.ok) return;
-      await fetchAll();
-      pushToast(`สร้างและสลับไปงาน "${input.name}" แล้ว`, "success");
-    },
-    [fetchAll, pushToast]
-  );
-
   const handleUpdateEvent = useCallback(
     async (id: string, patch: Partial<EventProfile>) => {
       const res = await apiFetch(`${ENGINE_URL}/api/events/${id}`, {
@@ -891,11 +851,11 @@ export default function App() {
       if (!res.ok) throw new Error(data?.error || "สแกนไม่สำเร็จ");
       if (Array.isArray(data.photos)) setPhotos(data.photos);
       pushToast(
-        `Pic Guard ตรวจแล้ว ${data.scanned} ใบ • พบควรตรวจ ${data.flagged} ใบ`,
+        `ตรวจแล้ว ${data.scanned} รูป ควรดูอีกครั้ง ${data.flagged} รูป`,
         data.flagged > 0 ? "accent" : "success"
       );
     } catch (err: any) {
-      pushToast(err?.message || "Pic Guard สแกนไม่สำเร็จ", "error");
+      pushToast(err?.message || "ตรวจรูปไม่สำเร็จ", "error");
     } finally {
       setAuditingPhotos(false);
     }
@@ -916,7 +876,7 @@ export default function App() {
     pushToast(
       data.cloudEnabled
         ? `สั่งซิงก์คิวที่ค้างใหม่แล้ว (${data.resetCount} รายการ)`
-        : "ยังไม่ได้ตั้งค่า Cloudflare R2",
+        : "ยังไม่ได้ต่อที่เก็บรูปบนอินเทอร์เน็ต",
       data.cloudEnabled ? "success" : "default"
     );
   }, [pushToast]);
@@ -942,8 +902,8 @@ export default function App() {
       const total = data.removedThumbs + data.removedPreviews + data.removedStrips;
       const msg =
         total > 0
-          ? `ล้างไฟล์กำพร้าแล้ว ${total} ไฟล์ (คืนพื้นที่ ${data.freedMb} MB)`
-          : "ไม่มีไฟล์กำพร้าตกค้าง ระบบสะอาดอยู่แล้ว";
+          ? `ลบไฟล์ที่ไม่ได้ใช้แล้ว ${total} ไฟล์ (คืนพื้นที่ ${data.freedMb} MB)`
+          : "ไม่มีไฟล์ที่ต้องลบ";
       pushToast(msg, "success");
       return msg;
     } catch (err: any) {
@@ -1040,7 +1000,7 @@ export default function App() {
         }
       }
       if (okCount > 0) {
-        pushToast(`เพิ่มรูปเข้า Watch Folder แล้ว ${okCount} ใบ`, "success");
+        pushToast(`เพิ่มแล้ว ${okCount} รูป${okCount < list.length ? ` ไม่สำเร็จ ${list.length - okCount}` : ""}`, "success");
       } else {
         pushToast("ไม่สามารถเพิ่มรูปได้", "error");
       }
@@ -1148,7 +1108,7 @@ export default function App() {
         body: JSON.stringify({
           photoIds: packedPhotos,
           copies,
-          shouldPrint: printImmediately,
+          shouldPrint: printImmediately && (isCowork || health?.printerMode === "hardware"),
           awaitApproval: isCowork,
           createdBy: isCowork ? "cowork" : "operator",
           templateId: template?.id,
@@ -1172,9 +1132,9 @@ export default function App() {
       pushToast(
         job.printStatus === "awaiting_approval"
           ? `ส่งงานเข้าคิวรออนุมัติ #${job.uuid} แล้ว`
-          : printImmediately
-          ? `สร้างกรอบ & ส่งพิมพ์ #${job.uuid} (${copies} แผ่น)`
-          : `สร้างไฟล์ & QR #${job.uuid} เรียบร้อย`,
+          : job.printStatus === "mock_printed"
+          ? "สร้าง QR แล้ว"
+          : `สร้าง QR และส่งพิมพ์ ${copies} แผ่นแล้ว`,
         "success"
       );
       apiFetch(`${ENGINE_URL}/api/health`)
@@ -1193,6 +1153,7 @@ export default function App() {
     mode,
     copies,
     printImmediately,
+    health?.printerMode,
     template,
     photoFilter,
     photoLab,
@@ -1223,7 +1184,7 @@ export default function App() {
       setPinInput("");
       setPinError(false);
       switchMode("gallery", false);
-      pushToast("ปลดล็อกโหมด Kiosk แล้ว", "success");
+      pushToast("ปลดล็อกจอ แล้ว", "success");
     } else {
       setPinError(true);
     }
@@ -1294,44 +1255,10 @@ export default function App() {
     handleComposeAndPrint,
   ]);
 
-  const toggleRailCollapse = useCallback(() => {
-    setRailCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("189_rail_collapsed", next ? "1" : "0");
-      } catch {}
-      return next;
-    });
-  }, []);
-
   const openSettingsTab = useCallback((t: "frame" | "event" | "printer" | "system") => {
     setSettingsTab(t);
     setSettingsOpen(true);
   }, []);
-
-  const handleRailSelect = useCallback(
-    (item: RailAction) => {
-      if (item === "new-event") {
-        setSettingsOpen(false);
-        setWizardOpen(true);
-      } else if (item === "studio") {
-        setSettingsOpen(false);
-        switchMode("operator", false);
-      } else if (item === "sharing") {
-        setSettingsOpen(false);
-        switchMode("gallery", false);
-      } else if (item === "frames") {
-        openSettingsTab("frame");
-      } else if (item === "sync") {
-        openSettingsTab("printer");
-      } else if (item === "event") {
-        openSettingsTab("event");
-      } else {
-        openSettingsTab("system");
-      }
-    },
-    [switchMode, openSettingsTab]
-  );
 
   const handleWizardCreateEvent = useCallback(
     async (payload: {
@@ -1388,45 +1315,18 @@ export default function App() {
     [handleUpdateEvent, handleSaveSettings, handleUploadEventMedia, fetchAll, pushToast]
   );
 
-  const activeRailItem: RailAction = settingsOpen
-    ? settingsTab === "frame"
-      ? "frames"
-      : settingsTab === "printer"
-      ? "sync"
-      : settingsTab === "event"
-      ? "event"
-      : "settings"
-    : mode === "gallery"
-    ? "sharing"
-    : "studio";
-
   const spotlightJob = jobs[spotlightIdx] ?? jobs[0] ?? null;
   const userRole: AuthRole = authStatus?.role || "operator";
   const isOperatorRole = userRole === "operator";
   const isWorkMode = (mode === "operator" || mode === "cowork") && !kioskLocked;
 
-  if (!authChecked) {
-    return (
-      <div className="min-h-screen bg-canvas flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-accent">
-          <span className="monogram-seal w-12 h-12 rounded-2xl bg-surface border border-accent/35 flex items-center justify-center font-serif text-xl font-semibold">
-            189
-          </span>
-          <span className="text-[10px] uppercase tracking-[0.28em] text-ink-subtle">
-            189 Wedding Studio
-          </span>
-        </div>
-      </div>
-    );
-  }
+  if (!authChecked) return null;
 
   if (authStatus && authStatus.authRequired && !authStatus.authenticated) {
     return (
       <LoginScreen
         engineUrl={ENGINE_URL}
         authStatus={authStatus}
-        darkMode={darkMode}
-        onToggleDarkMode={toggleDarkMode}
         onLoginSuccess={(token, role) => {
           setAuthToken(token);
           if (role === "cowork") {
@@ -1445,216 +1345,174 @@ export default function App() {
     );
   }
 
-  return (
-    <div className="min-h-screen flex flex-col bg-canvas text-ink pb-20 lg:pb-0">
-      {/* Sticky Minimal Luxury Header */}
-      <header className="relative sticky top-0 z-30 h-16 sm:h-[82px] border-b border-line/80 bg-canvas/90 backdrop-blur-2xl px-3 sm:px-8 flex items-center justify-between gap-2">
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px hairline-gold" />
-        <button
-          type="button"
-          onClick={() => !kioskLocked && switchMode("operator")}
-          className="flex items-center gap-3 sm:gap-3.5 shrink-0 min-w-0 group"
-        >
-          <span className="monogram-seal relative w-10 h-10 sm:w-[46px] sm:h-[46px] rounded-[14px] bg-gradient-to-br from-surface via-surface to-accent-soft/60 border border-accent/45 text-accent flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
-            <span className="pointer-events-none absolute inset-[3px] rounded-[10px] border border-accent/25" />
-            <span className="font-display text-[15px] sm:text-[17px] font-medium tracking-[0.04em] leading-none">
-              189
-            </span>
-          </span>
-          <div className="hidden sm:flex flex-col text-left leading-none min-w-0">
-            <div className="flex items-baseline gap-2 whitespace-nowrap overflow-visible pb-1 pr-1">
-              <span className="font-display text-[23px] lg:text-[26px] font-medium tracking-[0.08em] text-accent leading-[1.15]">
-                189
-              </span>
-              <span className="font-serif italic text-[27px] lg:text-[31px] font-medium tracking-[0.015em] text-ink leading-[1.18]">
-                Wedding Studio
-              </span>
-            </div>
-            <div className="flex items-center gap-2 -mt-0.5 min-w-0">
-              <span className="h-px w-4 bg-accent/55 shrink-0" />
-              <span className="text-[10px] tracking-[0.28em] uppercase text-ink-subtle truncate max-w-[260px]">
-                {activeEvent?.name || template?.name || "Bespoke Photobooth"}
-              </span>
-            </div>
-          </div>
-        </button>
+  const station = stationText(health, connected);
+  const printerReady = health?.printerMode === "hardware";
+  const isCowork = mode === "cowork";
+  const needsApproval = isCowork && !settings.autoPrintCowork;
+  const willPrint = printImmediately && (printerReady || isCowork);
+  const cardRatio = template
+    ? (template.layoutMode === "postcard" || template.strips.length <= 1
+        ? template.canvasWidth
+        : template.canvasWidth / 2) / template.canvasHeight
+    : 1 / 3;
+  const allContain =
+    filledCount > 0 && slots.every((s, i) => !s || adjustments[i]?.fit === "contain");
+  const noPins = authStatus && !Object.values(authStatus.configured).some(Boolean);
+  const tone = { filter: comparingOriginal ? ("original" as const) : photoFilter };
 
-        {/* Center: Mode Switcher (Operator only) */}
-        {!kioskLocked && isOperatorRole && (
-          <nav
-            className="inline-flex items-center rounded-full bg-surface-subtle/80 border border-line p-0.5 text-[11px] sm:text-xs tracking-[0.02em]"
-            aria-label="สลับโหมดหน้าจอ"
+  const notes: React.ReactNode[] = [];
+  if (isWorkMode && isCowork) {
+    notes.push(
+      <div className="note" key="cowork">
+        <p>
+          {needsApproval
+            ? "จอผู้ช่วย งานที่ส่งจะรอโต๊ะหลักอนุมัติก่อนพิมพ์"
+            : "จอผู้ช่วย งานที่ส่งจะพิมพ์ทันที"}
+        </p>
+        {isOperatorRole && (
+          <button type="button" className="txt" onClick={() => switchMode("operator")}>
+            กลับโต๊ะหลัก
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (isWorkMode && !isCowork && lowDisk) {
+    notes.push(
+      <div className="note bad" key="disk">
+        <p>พื้นที่ในเครื่องเหลือ {health?.freeDiskGb} GB รูปใหม่อาจบันทึกไม่ได้</p>
+        <button type="button" className="txt" onClick={() => openSettingsTab("system")}>
+          จัดการพื้นที่
+        </button>
+      </div>
+    );
+  }
+  if (isWorkMode && isOperatorRole && noPins && !pinNoteHidden) {
+    notes.push(
+      <div className="note" key="pins">
+        <p>ยังไม่ได้ตั้งรหัส iPad และมือถือทีมงานจึงยังเข้าใช้ไม่ได้</p>
+        <div className="links">
+          <button type="button" className="txt" onClick={() => openSettingsTab("system")}>
+            ตั้งรหัส
+          </button>
+          <button
+            type="button"
+            className="txt"
+            onClick={() => {
+              localStorage.setItem("189_pin_note", "off");
+              setPinNoteHidden(true);
+            }}
           >
-            {(
-              [
-                ["operator", "Operator"],
-                ["cowork", "Cowork"],
-                ["gallery", "Sharing"],
-              ] as const
-            ).map(([m, label]) => (
+            ใช้เครื่องนี้เครื่องเดียว
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page team onsite">
+      <header>
+        {isOperatorRole && !kioskLocked ? (
+          <button
+            type="button"
+            className="which"
+            title="ดูงานทั้งหมด"
+            onClick={() => openSettingsTab("event")}
+          >
+            {activeEvent?.name || "189 Studio"}
+          </button>
+        ) : (
+          <div className="serif which">{activeEvent?.name || "189 Studio"}</div>
+        )}
+
+        {!kioskLocked && (
+          <nav className="opts" aria-label="หน้าหลัก">
+            <button
+              type="button"
+              aria-current={isWorkMode && view === "photos" && !settingsOpen ? "page" : undefined}
+              onClick={() => {
+                if (!isWorkMode) switchMode("operator");
+                setView("photos");
+              }}
+            >
+              รูป
+            </button>
+            <button
+              type="button"
+              aria-current={isWorkMode && view === "sent" && !settingsOpen ? "page" : undefined}
+              onClick={() => {
+                if (!isWorkMode) switchMode("operator");
+                setView("sent");
+              }}
+            >
+              ส่งแล้ว{jobs.length ? ` ${jobs.length}` : ""}
+              {awaitingCount > 0 && !isCowork ? ` · รออนุมัติ ${awaitingCount}` : ""}
+            </button>
+            {isOperatorRole && (
               <button
-                key={m}
                 type="button"
-                onClick={() => switchMode(m, false)}
-                className={`rounded-full px-3 sm:px-4 py-1.5 font-medium transition-all duration-200 ${
-                  mode === m
-                    ? "bg-surface text-ink shadow-sm border border-accent/30"
-                    : "text-ink-muted hover:text-ink border border-transparent"
-                }`}
+                aria-current={settingsOpen ? "page" : undefined}
+                onClick={() => openSettingsTab("event")}
               >
-                {label}
-                {m === "operator" && awaitingCount > 0 && (
-                  <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                )}
+                งาน
               </button>
-            ))}
+            )}
           </nav>
         )}
 
-        {!kioskLocked && userRole === "cowork" && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft border border-accent/30 px-3 py-1 text-[11px] font-medium text-accent">
-            Cowork Mode
-          </span>
-        )}
-
-        {/* Right Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {!kioskLocked && isOperatorRole ? (
-            <>
-              <HealthPopover
-                health={health}
-                connected={connected}
-                onCopyUrl={handleCopyUrl}
-                onOpenSettings={() => setSettingsOpen(true)}
-                onRetrySync={handleRetrySync}
-              />
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="hidden sm:flex w-8 h-8 rounded-full border border-line bg-surface/80 hover:border-line-strong text-ink-muted hover:text-ink items-center justify-center transition"
-                title="ตั้งค่าสตูดิโอ"
-              >
-                <IconSettings className="w-4 h-4" />
-              </button>
-              {(authStatus?.authRequired || authStatus?.configured.operator) && (
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-line bg-surface/80 hover:border-rose-500/40 hover:text-rose-600 px-2.5 h-8 text-[11px] font-medium text-ink-muted transition"
-                  title="ออกจากระบบ"
-                >
-                  <IconUnlock className="w-3.5 h-3.5" />
-                  <span>ออก</span>
-                </button>
-              )}
-            </>
-          ) : !kioskLocked && userRole === "cowork" ? (
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface/80 hover:border-rose-500/40 hover:text-rose-600 px-3 h-8 text-[11px] font-medium text-ink-muted transition"
-            >
-              <IconUnlock className="w-3.5 h-3.5" />
-              <span>ออกจากระบบ</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (userRole === "sharing") {
-                  if (window.confirm("ต้องการออกจากระบบโหมด Sharing ใช่ไหมครับ?")) {
-                    void handleLogout();
-                  }
-                  return;
-                }
-                if (!settings.kioskPin) {
-                  switchMode("gallery", false);
-                  pushToast("ปลดล็อกโหมด Kiosk แล้ว");
-                } else {
-                  setPinInput("");
-                  setPinError(false);
-                  setUnlockOpen(true);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1.5 text-[11px] font-medium text-ink-subtle hover:text-ink"
-            >
-              <IconLock className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Kiosk</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={toggleDarkMode}
-            className="w-8 h-8 rounded-full border border-line bg-surface/80 hover:border-line-strong text-ink-muted hover:text-ink flex items-center justify-center transition"
-            aria-label="สลับธีมสี"
-          >
-            {darkMode ? <IconSun className="w-4 h-4" /> : <IconMoon className="w-4 h-4" />}
-          </button>
-        </div>
-      </header>
-
-      {/* Low Paper / Low Disk / Cowork Banner */}
-      {isWorkMode && (lowPaper || lowDisk || mode === "cowork") && (
-        <div
-          className={`border-b px-4 sm:px-6 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
-            mode === "cowork"
-              ? "bg-accent-soft border-accent/25 text-ink"
-              : "bg-amber-500/12 border-amber-500/25 text-amber-800 dark:text-amber-300"
-          }`}
-        >
-          <span className="inline-flex items-center gap-2 font-medium">
-            {mode === "cowork" ? (
-              <>
-                <IconSparkles className="w-3.5 h-3.5 text-accent shrink-0" />
-                โหมดผู้ช่วยมือถือ (Cowork) —{" "}
-                {settings.autoPrintCowork
-                  ? "ส่งพิมพ์อัตโนมัติทันที"
-                  : "งานที่ส่งจะไปรอโต๊ะหลักกดอนุมัติพิมพ์"}
-              </>
-            ) : (
-              <>
-                <IconAlert className="w-4 h-4 shrink-0" />
-                {lowPaper && `กระดาษพิมพ์เหลือน้อย: ประมาณ ${remainingSheets} แผ่น`}
-                {lowPaper && lowDisk ? " • " : ""}
-                {lowDisk && `พื้นที่ดิสก์เหลือน้อย: ${health?.freeDiskGb} GB`}
-              </>
-            )}
-          </span>
-          {mode !== "cowork" && (
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="underline font-semibold shrink-0"
-            >
-              ตรวจสอบ
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* ==================== WORKSPACE SHELL (Left Rail + Main) ==================== */}
-      <div className="flex-1 flex min-w-0">
-        {isOperatorRole && !kioskLocked && (
-          <StudioLeftRail
-            activeItem={activeRailItem}
-            collapsed={railCollapsed}
+        {isWorkMode && isOperatorRole && (
+          <HealthPopover
             health={health}
             connected={connected}
-            awaitingCount={awaitingCount}
-            onToggleCollapse={toggleRailCollapse}
-            onSelect={handleRailSelect}
+            onCopyUrl={handleCopyUrl}
+            onOpenSettings={() => openSettingsTab("printer")}
+            onRetrySync={handleRetrySync}
           />
         )}
+        {isWorkMode && !isOperatorRole && !station.ok && !connected && (
+          <span className="bad small" role="status">{station.text}</span>
+        )}
+        {!kioskLocked && (
+          <button type="button" className="small mute" onClick={toggleDarkMode}>
+            {darkMode ? "จอสว่าง" : "จอมืด"}
+          </button>
+        )}
+        {kioskLocked ? (
+          <button
+            type="button"
+            className="small mute"
+            style={{ marginLeft: "auto" }}
+            onClick={() => {
+              if (userRole === "sharing") {
+                if (window.confirm("ออกจากจอแขกใช่ไหม")) void handleLogout();
+              } else if (!settings.kioskPin) {
+                switchMode("gallery", false);
+              } else {
+                setPinInput("");
+                setPinError(false);
+                setUnlockOpen(true);
+              }
+            }}
+          >
+            ทีมงาน
+          </button>
+        ) : (
+          (authStatus?.authRequired || authStatus?.configured.operator) && (
+            <button type="button" className="small mute" onClick={() => void handleLogout()}>
+              ออก
+            </button>
+          )
+        )}
+      </header>
 
-      {isWorkMode ? (
-        <main className="flex-1 min-w-0 w-full max-w-[1580px] mx-auto px-3 sm:px-6 py-4 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
-          {/* Left: Camera Contact Sheet */}
+      <div>{notes}</div>
+
+      {isWorkMode && view === "photos" && (
+        <div className="work">
           <section
-            className={`${
-              mobileView === "photos" ? "flex" : "hidden lg:flex"
-            } lg:col-span-6 xl:col-span-7 flex-col gap-3.5 rounded-3xl transition ${
-              draggingExternal ? "ring-2 ring-accent ring-offset-4 ring-offset-canvas" : ""
-            }`}
+            className={`pick${draggingExternal ? " drop" : ""}`}
+            aria-label="รูปจากกล้อง"
             onDragOver={(e) => {
               if (e.dataTransfer.types.includes("Files")) {
                 e.preventDefault();
@@ -1662,9 +1520,7 @@ export default function App() {
               }
             }}
             onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                setDraggingExternal(false);
-              }
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDraggingExternal(false);
             }}
             onDrop={(e) => {
               if (e.dataTransfer.files?.length > 0) {
@@ -1674,445 +1530,228 @@ export default function App() {
               }
             }}
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files?.length) {
-                  void handleUploadFiles(e.target.files);
+            {[fileInputRef, cameraInputRef].map((ref, i) => (
+              <input
+                key={i}
+                ref={ref}
+                type="file"
+                hidden
+                multiple={i === 0}
+                accept={i === 0 ? "image/jpeg,image/png,image/webp" : "image/*"}
+                capture={i === 1 ? "environment" : undefined}
+                onChange={(e) => {
+                  if (e.target.files?.length) void handleUploadFiles(Array.from(e.target.files));
                   e.target.value = "";
-                }
-              }}
-            />
-            <input
-              ref={cameraInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files?.length) {
-                  void handleUploadFiles(e.target.files);
-                  e.target.value = "";
-                }
-              }}
-            />
+                }}
+              />
+            ))}
 
-            {/* Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-baseline gap-2">
-                <h1 className="text-base sm:text-lg font-semibold tracking-tight text-ink">
-                  ภาพจากกล้อง
-                </h1>
-                <span className="text-[11px] font-medium text-ink-muted tabular-nums bg-surface-subtle border border-line rounded-full px-2 py-0.5">
-                  {photos.length - hiddenCount} ใบ
-                </span>
-                {connected && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-[0.12em] uppercase text-emerald-700 dark:text-emerald-400">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    Live
-                  </span>
-                )}
+            <div className="bar">
+              <div className="opts" role="group" aria-label="ช่วงของงาน">
+                {["", ...(activeEvent?.folders || [])].map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    aria-pressed={photoFolderFilter === z}
+                    onClick={() => {
+                      setPhotoFolderFilter(z);
+                      // New shots from the camera are filed under the zone the main desk is on.
+                      if (activeEvent && isOperatorRole) {
+                        void handleUpdateEvent(activeEvent.id, { activeFolder: z });
+                      }
+                    }}
+                  >
+                    {z || "ทั้งหมด"}
+                  </button>
+                ))}
               </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <div className="relative">
-                  <IconSearch className="w-3.5 h-3.5 text-ink-subtle absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={photoSearch}
-                    onChange={(e) => setPhotoSearch(e.target.value)}
-                    placeholder="ค้นหา..."
-                    className="w-28 sm:w-36 rounded-full border border-line bg-surface pl-8 pr-6 py-1.5 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-accent"
-                  />
-                  {photoSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setPhotoSearch("")}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-subtle"
-                    >
-                      <IconX className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setPhotoSort((s) => (s === "newest" ? "oldest" : "newest"))}
-                  className="rounded-full border border-line bg-surface px-2.5 sm:px-3 py-1.5 text-[11px] font-medium text-ink-muted hover:text-ink"
-                >
-                  {photoSort === "newest" ? "ใหม่สุด" : "เก่าสุด"}
-                </button>
-
-                {hiddenCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowHidden((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-medium ${
-                      showHidden
-                        ? "border-accent bg-accent-soft text-accent"
-                        : "border-line bg-surface text-ink-muted"
-                    }`}
-                  >
-                    {showHidden ? <IconEye className="w-3 h-3" /> : <IconEyeOff className="w-3 h-3" />}
-                    {hiddenCount}
+              <div className="tools">
+                {photos.length > hiddenCount && (
+                  <button type="button" className="txt" onClick={handleFillLatest}>
+                    {requiredSlots > 1 ? `${requiredSlots} รูปล่าสุด` : "รูปล่าสุด"}
                   </button>
                 )}
-
-                <div className="hidden sm:inline-flex rounded-full border border-line bg-surface p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setDensity("comfortable")}
-                    className={`w-7 h-6 rounded-full flex items-center justify-center ${
-                      density === "comfortable" ? "bg-surface-subtle text-ink" : "text-ink-subtle"
-                    }`}
-                  >
-                    <IconGrid className="w-3.5 h-3.5" />
+                {window.matchMedia("(pointer: coarse)").matches && (
+                  <button type="button" className="txt" onClick={() => cameraInputRef.current?.click()}>
+                    ถ่ายรูป
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setDensity("compact")}
-                    className={`w-7 h-6 rounded-full flex items-center justify-center ${
-                      density === "compact" ? "bg-surface-subtle text-ink" : "text-ink-subtle"
-                    }`}
-                  >
-                    <IconGridCompact className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => cameraInputRef.current?.click()}
-                  className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-medium ${
-                    mode === "cowork"
-                      ? "border-accent bg-accent-soft text-accent"
-                      : "border-line bg-surface text-ink"
-                  }`}
-                  title="เปิดกล้องมือถือถ่ายตรงเข้า Watch Folder"
-                >
-                  <IconCamera className="w-3.5 h-3.5" />
-                  ถ่ายรูป
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] font-medium text-ink"
-                >
-                  <IconUpload className="w-3.5 h-3.5" />
+                )}
+                <button type="button" className="txt" onClick={() => fileInputRef.current?.click()}>
                   เพิ่มรูป
                 </button>
-
-                {photos.length > hiddenCount && (
+                {photos.length > 0 && (
                   <button
                     type="button"
-                    onClick={handleFillLatest}
-                    className="inline-flex items-center gap-1 rounded-full border border-accent/35 bg-accent-soft px-3 py-1.5 text-[11px] font-medium text-accent"
+                    className="txt"
+                    aria-expanded={findOpen}
+                    onClick={() => {
+                      if (findOpen) {
+                        setPhotoSearch("");
+                        setPhotoPrintFilter("all");
+                        setShowHidden(false);
+                      }
+                      setFindOpen(!findOpen);
+                    }}
                   >
-                    <IconSparkles className="w-3.5 h-3.5" />
-                    {requiredSlots} ล่าสุด
+                    {findOpen ? "เลิกค้นหา" : "ค้นหา"}
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Compact Single-Row Filter + Smart Pic Guard + Zone Pills */}
-            {photos.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                {(
-                  [
-                    ["all", "ทั้งหมด"],
-                    ["unprinted", "ยังไม่พิมพ์"],
-                    ["printed", "พิมพ์แล้ว"],
-                    ["flagged", flaggedCount > 0 ? `ควรตรวจ (${flaggedCount})` : "ควรตรวจ"],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setPhotoPrintFilter(k)}
-                    className={`rounded-full px-2.5 py-1 font-medium border transition ${
-                      photoPrintFilter === k
-                        ? k === "flagged"
-                          ? "border-amber-500 bg-amber-500 text-white"
-                          : "border-ink bg-btn-primary text-btn-primary-text"
-                        : k === "flagged" && flaggedCount > 0
-                        ? "border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                        : "border-line bg-surface text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+            {findOpen && (
+              <div className="find">
+                <input
+                  id="photo-search"
+                  type="search"
+                  aria-label="ชื่อไฟล์"
+                  placeholder="ชื่อไฟล์"
+                  value={photoSearch}
+                  onChange={(e) => setPhotoSearch(e.target.value)}
+                />
+                <div className="opts" role="group" aria-label="กรองรูป">
+                  {(
+                    [
+                      ["all", "ทุกรูป"],
+                      ["unprinted", "ยังไม่ใช้"],
+                      ["printed", "ใช้แล้ว"],
+                      ["flagged", `ควรตรวจ${flaggedCount ? ` ${flaggedCount}` : ""}`],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      aria-pressed={photoPrintFilter === k}
+                      onClick={() => setPhotoPrintFilter(k)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
+                  className="txt"
+                  onClick={() => setPhotoSort((s) => (s === "newest" ? "oldest" : "newest"))}
+                >
+                  {photoSort === "newest" ? "เรียงใหม่ไปเก่า" : "เรียงเก่าไปใหม่"}
+                </button>
+                <button
+                  type="button"
+                  className="txt"
                   disabled={auditingPhotos}
                   onClick={() => void handleAuditPhotos()}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface hover:border-accent/50 px-2.5 py-1 font-medium text-ink-muted hover:text-accent transition disabled:opacity-50"
-                  title="วิเคราะห์รูปเบลอ มืด/จ้า และรูปซ้ำด้วย Local Pic Guard ($0 ค่า AI)"
                 >
-                  <IconSparkles className="w-3 h-3" />
-                  {auditingPhotos ? "สแกน..." : "Pic Guard"}
+                  {auditingPhotos ? "กำลังหา" : "หารูปเบลอและรูปซ้ำ"}
                 </button>
-
-                <span className="h-4 w-px bg-line mx-0.5 hidden sm:inline-block" />
-
-                <button
-                  type="button"
-                  onClick={() => setPhotoFolderFilter("")}
-                  className={`rounded-full px-2.5 py-1 border transition ${
-                    photoFolderFilter === ""
-                      ? "border-accent bg-accent-soft text-accent font-medium"
-                      : "border-line bg-surface text-ink-muted"
-                  }`}
-                >
-                  ทุกโซน
-                </button>
-                {(activeEvent?.folders || []).map((z) => (
-                  <button
-                    key={z}
-                    type="button"
-                    onClick={async () => {
-                      setPhotoFolderFilter(photoFolderFilter === z ? "" : z);
-                      if (activeEvent && isOperatorRole) {
-                        await handleUpdateEvent(activeEvent.id, {
-                          activeFolder: photoFolderFilter === z ? "" : z,
-                        });
-                      }
-                    }}
-                    className={`rounded-full px-2.5 py-1 border transition ${
-                      photoFolderFilter === z
-                        ? "border-accent bg-accent-soft text-accent font-medium"
-                        : "border-line bg-surface text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {z}
-                  </button>
-                ))}
-                {isOperatorRole && !addingZone && (
-                  <button
-                    type="button"
-                    onClick={() => setAddingZone(true)}
-                    className="rounded-full px-2 py-1 border border-dashed border-line-strong text-ink-subtle hover:text-accent hover:border-accent/50 transition"
-                  >
-                    + โซน
+                {hiddenCount > 0 && (
+                  <button type="button" className="txt" onClick={() => setShowHidden((v) => !v)}>
+                    {showHidden ? "เก็บรูปที่ซ่อน" : `ดูรูปที่ซ่อน ${hiddenCount}`}
                   </button>
                 )}
-                {isOperatorRole && addingZone && activeEvent && (
+                {isOperatorRole && activeEvent && (
                   <form
-                    className="inline-flex items-center gap-1"
                     onSubmit={async (e) => {
                       e.preventDefault();
                       const name = quickZoneName.trim().slice(0, 40);
-                      if (!name) {
-                        setAddingZone(false);
-                        return;
-                      }
-                      const nextFolders = Array.from(
-                        new Set([...(activeEvent.folders || []), name])
-                      );
+                      if (!name) return;
                       await handleUpdateEvent(activeEvent.id, {
-                        folders: nextFolders,
+                        folders: Array.from(new Set([...(activeEvent.folders || []), name])),
                         activeFolder: name,
                       });
                       setPhotoFolderFilter(name);
                       setQuickZoneName("");
-                      setAddingZone(false);
                     }}
                   >
                     <input
-                      autoFocus
-                      type="text"
+                      id="new-zone"
+                      aria-label="เพิ่มช่วงของงาน"
+                      placeholder="เพิ่มช่วงของงาน"
                       value={quickZoneName}
                       onChange={(e) => setQuickZoneName(e.target.value)}
-                      onBlur={() => !quickZoneName.trim() && setAddingZone(false)}
-                      placeholder="เช่น พิธีเช้า"
-                      className="w-24 rounded-full border border-accent bg-surface px-2.5 py-0.5 text-[11px] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-full bg-accent text-white px-2 py-0.5 text-[10px]"
-                    >
-                      เพิ่ม
-                    </button>
+                    />{" "}
+                    {quickZoneName.trim() && <button className="txt">เพิ่ม</button>}
                   </form>
-                )}
-                {settings.activeLutId && (
-                  <span className="ml-auto rounded-full bg-accent-soft border border-accent/25 text-accent px-2.5 py-0.5 text-[10px] font-semibold">
-                    LUT: {luts.find((l) => l.id === settings.activeLutId)?.name || settings.activeLutId}
-                  </span>
                 )}
               </div>
             )}
 
-            {activeSlotIndex !== null && (
-              <div className="flex items-center justify-between rounded-2xl bg-accent-soft border border-accent/30 px-4 py-2 text-xs text-ink animate-fade-up">
-                <span>
-                  กำลังเลือกภาพลง <strong className="text-accent">ช่องที่ {activeSlotIndex + 1}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveSlotIndex(null)}
-                  className="text-ink-muted font-medium"
-                >
+            {activeSlotIndex !== null && requiredSlots > 1 && (
+              <div className="row">
+                แตะรูปสำหรับช่องที่ {activeSlotIndex + 1}
+                <button type="button" className="txt" onClick={() => setActiveSlotIndex(null)}>
                   ยกเลิก
                 </button>
               </div>
             )}
 
             {photos.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-line-strong bg-surface/60 px-6 py-16 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-surface-subtle border border-line mx-auto flex items-center justify-center text-ink-subtle mb-3">
-                  <IconCamera className="w-5 h-5" />
-                </div>
-                <p className="font-serif text-2xl text-ink">รอภาพชุดแรกจากกล้อง</p>
-                <p className="text-xs text-ink-muted mt-2 max-w-sm mx-auto leading-relaxed">
-                  ส่งรูปผ่านสาย Tether, <strong>Camera FTP ไร้สาย</strong> (ตั้งค่าในฟันเฟือง) หรือกดปุ่ม <strong>เพิ่มรูป</strong>
+              <div className="message" style={{ minHeight: "44dvh" }}>
+                <h2>รูปแรกกำลังจะมา</h2>
+                <p className="mute">
+                  รูปจากกล้องจะขึ้นที่นี่เอง หรือลากไฟล์มาวาง
+                  {health && !health.ftpRunning && isOperatorRole
+                    ? " ถ้าใช้กล้อง Wi-Fi ให้เปิดรับรูปในหน้างานก่อน"
+                    : ""}
                 </p>
+                <button type="button" className="go fit" onClick={() => fileInputRef.current?.click()}>
+                  เลือกรูปจากเครื่อง
+                </button>
               </div>
             ) : visiblePhotos.length === 0 ? (
-              <div className="rounded-3xl border border-line bg-surface p-12 text-center text-sm text-ink-muted">
-                ไม่พบภาพที่ตรงเงื่อนไข
+              <div className="message" style={{ minHeight: "44dvh" }}>
+                <h2>ไม่มีรูปในส่วนนี้</h2>
               </div>
             ) : (
-              <div
-                className={
-                  density === "compact"
-                    ? "grid grid-cols-3 sm:grid-cols-4 gap-2 sm:gap-2.5"
-                    : "grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5"
-                }
-              >
+              <div className="shots">
                 {visiblePhotos.map((photo) => {
-                  const slotIdx = slots.indexOf(photo.id);
-                  const isSelected = slotIdx !== -1;
-                  const isNew = newPhotoIds.has(photo.id);
-
+                  const at = slots.indexOf(photo.id);
+                  const flag = photo.qualityFlags?.[0];
                   return (
                     <div
                       key={photo.id}
+                      className="tile"
                       draggable={!photo.hidden}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("application/x-backdrop-photo", photo.id);
                         e.dataTransfer.effectAllowed = "copyMove";
                       }}
-                      onClick={() => !photo.hidden && togglePhotoSelection(photo.id)}
-                      onDoubleClick={() => setLightboxPhotoId(photo.id)}
-                      className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-surface transition-all duration-300 ease-studio animate-fade-up ${
-                        photo.hidden
-                          ? "opacity-45 border-dashed border-line-strong"
-                          : isSelected
-                          ? "border-accent/80 ring-1 ring-accent/45 shadow-card -translate-y-0.5"
-                          : "border-line hover:border-accent/40 hover:shadow-card"
-                      }`}
                     >
-                      <div className="aspect-[4/3] overflow-hidden bg-surface-subtle relative">
+                      <button
+                        type="button"
+                        aria-pressed={at >= 0}
+                        aria-label={photo.filename}
+                        title={`${photo.filename} ${formatRelativeTime(photo.capturedAt)}`}
+                        className={photo.hidden ? "off" : undefined}
+                        onClick={() =>
+                          photo.hidden ? void handleToggleHidden(photo) : togglePhotoSelection(photo.id)
+                        }
+                      >
                         <img
                           src={`${ENGINE_URL}${photo.thumbUrl}`}
-                          alt={photo.filename}
+                          alt=""
                           loading="lazy"
-                          style={{
-                            filter:
-                              isSelected && (photoFilter !== "original" || labModified)
-                                ? buildCombinedCssFilter(photoFilter, photoLab)
-                                : undefined,
-                          }}
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                          decoding="async"
                         />
-
-                        {isNew && !isSelected && !photo.hidden && (
-                          <span className="absolute top-2 left-2 rounded-full bg-[#1A1917]/80 text-[#E5C98E] px-2 py-0.5 text-[9px] font-semibold uppercase animate-badge-pop">
-                            NEW
-                          </span>
-                        )}
-
-                        {!isNew && !photo.hidden && (photo.usedCount ?? 0) > 0 && (
-                          <span className="absolute top-2 left-2 rounded-full bg-emerald-600/90 text-white px-2 py-0.5 text-[9px] font-semibold inline-flex items-center gap-0.5">
-                            <IconCheck className="w-2.5 h-2.5" />
-                            พิมพ์แล้ว
-                          </span>
-                        )}
-
-                        {!photo.hidden && (photo.qualityFlags?.length ?? 0) > 0 && (
-                          <span
-                            className={`absolute ${
-                              isNew || (photo.usedCount ?? 0) > 0 ? "top-8" : "top-2"
-                            } left-2 rounded-full bg-amber-500/90 text-white px-2 py-0.5 text-[9px] font-semibold shadow-sm backdrop-blur-sm`}
-                            title={`คมชัด ${photo.sharpness ?? "-"} • แสง ${photo.avgLuma ?? "-"}`}
-                          >
-                            {photo.qualityFlags!.includes("blurry")
-                              ? "เบลอ?"
-                              : photo.qualityFlags!.includes("duplicate")
-                              ? "ซ้ำ?"
-                              : photo.qualityFlags!.includes("dark")
-                              ? "มืด?"
-                              : "จ้า?"}
-                          </span>
-                        )}
-
                         {photo.hidden ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleToggleHidden(photo);
-                            }}
-                            className="absolute inset-0 flex items-center justify-center bg-black/30 text-white text-[11px] font-medium gap-1"
-                          >
-                            <IconEye className="w-3.5 h-3.5" />
-                            แสดงคืน
-                          </button>
-                        ) : (
-                          <>
-                            {isSelected ? (
-                              <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-accent text-white text-xs font-bold flex items-center justify-center shadow-md ring-2 ring-white/90 animate-badge-pop">
-                                {slotIdx + 1}
-                              </span>
-                            ) : (
-                              <span className="absolute top-2 right-2 w-6 h-6 rounded-full border border-white/80 bg-black/25 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
-                                <IconPlus className="w-3 h-3" />
-                              </span>
-                            )}
-
-                            <div className="absolute bottom-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleToggleHidden(photo);
-                                }}
-                                className="w-7 h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center"
-                                title="ซ่อนรูปเสีย"
-                              >
-                                <IconEyeOff className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setLightboxPhotoId(photo.id);
-                                }}
-                                className="w-7 h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center"
-                                title="ดูภาพขยาย"
-                              >
-                                <IconExpand className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-
-                      {density === "comfortable" && (
-                        <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                          <span className="truncate text-ink-muted font-medium">
-                            {photo.filename.replace(/^\d+_/, "")}
-                          </span>
-                          <span className="shrink-0 text-[10px] text-ink-subtle tabular-nums">
-                            {formatRelativeTime(photo.capturedAt)}
-                          </span>
-                        </div>
+                          <i className="used">แตะเพื่อนำกลับ</i>
+                        ) : at >= 0 ? (
+                          <i>{requiredSlots > 1 ? `รูปที่ ${at + 1}` : "เลือกแล้ว"}</i>
+                        ) : newPhotoIds.has(photo.id) ? (
+                          <i>ใหม่</i>
+                        ) : (photo.usedCount ?? 0) > 0 ? (
+                          <i className="used">ใช้แล้ว</i>
+                        ) : null}
+                        {!photo.hidden && flag && <i className="flag">{FLAG_TEXT[flag] || "ควรตรวจ"}</i>}
+                      </button>
+                      {!photo.hidden && (
+                        <button
+                          type="button"
+                          className="more"
+                          aria-label={`ขยาย ${photo.filename}`}
+                          onClick={() => setLightboxPhotoId(photo.id)}
+                        >
+                          <IconExpand className="w-4 h-4" />
+                        </button>
                       )}
                     </div>
                   );
@@ -2121,838 +1760,435 @@ export default function App() {
             )}
           </section>
 
-          {/* Right: Sticky Studio Panel (shown on mobile based on bottom tab!) */}
-          <aside
-            className={`${
-              mobileView === "compose" || mobileView === "queue"
-                ? "flex"
-                : "hidden lg:flex"
-            } lg:col-span-6 xl:col-span-5 lg:sticky lg:top-[98px] flex-col gap-3.5`}
-          >
-            <div className="rounded-2xl bg-surface border border-line/90 shadow-card overflow-hidden">
-              {/* Desktop tabs */}
-              <div className="hidden lg:flex px-4 pt-3.5 border-b border-line/80 items-center gap-4">
-                <button
-                  type="button"
-                  onClick={() => setPanelTab("compose")}
-                  className={`flex-1 pb-3 text-[12px] tracking-[0.02em] font-medium border-b-2 transition-all ${
-                    panelTab === "compose"
-                      ? "border-accent text-ink"
-                      : "border-transparent text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  จัดกรอบ &amp; พิมพ์
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPanelTab("queue")}
-                  className={`flex-1 pb-3 text-[12px] tracking-[0.02em] font-medium border-b-2 transition-all inline-flex items-center justify-center gap-1.5 ${
-                    panelTab === "queue"
-                      ? "border-accent text-ink"
-                      : "border-transparent text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  <span>คิวพิมพ์</span>
-                  <span className="rounded-full bg-surface-subtle border border-line px-1.5 py-0 text-[10px] tabular-nums text-ink-muted">
-                    {jobs.length}
-                  </span>
-                  {(awaitingCount > 0 || pendingPrintCount > 0) && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                  )}
-                </button>
+          <section className="make" aria-label="การ์ด">
+            <div className="sheet">
+              <div className="live" style={{ "--ratio": cardRatio } as React.CSSProperties}>
+                <LiveStripPreview
+                  engineUrl={ENGINE_URL}
+                  template={template}
+                  slots={slots}
+                  adjustments={adjustments}
+                  filter={tone.filter}
+                  photoLab={comparingOriginal ? DEFAULT_PHOTO_LAB : photoLab}
+                  branding={settings.branding}
+                  photosById={photosById}
+                  activeSlotIndex={activeSlotIndex}
+                  editingCropIndex={editingCropIndex}
+                  onSelectSlotTarget={(idx) =>
+                    setActiveSlotIndex((curr) => (curr === idx ? null : idx))
+                  }
+                  onEditCrop={setEditingCropIndex}
+                  onMoveSlot={handleMoveSlot}
+                  onDropPhotoToSlot={handleDropPhotoToSlot}
+                />
               </div>
+            </div>
 
-              {(mobileView === "compose" || (mobileView === "photos" && panelTab === "compose")) ? (
-                <div className="p-4 sm:p-5 flex flex-col gap-4">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-ink truncate">
-                      {template?.name || "Wedding Classic 2×6"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsOpen(true)}
-                      className="shrink-0 text-[11px] font-medium text-accent hover:underline"
-                    >
-                      เปลี่ยนกรอบ
-                    </button>
-                  </div>
-
-                  {(() => {
-                    const isLandscapeTpl = Boolean(
-                      template && template.canvasWidth > template.canvasHeight
-                    );
-                    const firstFilledIdx = slots.findIndex(Boolean);
-                    const allContain =
-                      filledCount > 0 &&
-                      slots.every((s, i) => !s || adjustments[i]?.fit === "contain");
-
-                    return (
-                      <div
-                        className={
-                          isLandscapeTpl
-                            ? "flex flex-col gap-3"
-                            : "grid grid-cols-12 gap-3 sm:gap-4 items-start"
-                        }
-                      >
-                        <div className={isLandscapeTpl ? "w-full flex flex-col items-center relative" : "col-span-8 flex flex-col items-center relative"}>
-                          {comparingOriginal && (
-                            <span className="pointer-events-none absolute top-2 z-20 rounded-full bg-black/75 text-[#E5C98E] px-2.5 py-0.5 text-[10px] font-medium tracking-wide backdrop-blur-sm">
-                              ต้นฉบับ (Before)
-                            </span>
-                          )}
-                          <LiveStripPreview
-                            engineUrl={ENGINE_URL}
-                            template={template}
-                            slots={slots}
-                            adjustments={adjustments}
-                            filter={comparingOriginal ? "original" : photoFilter}
-                            photoLab={comparingOriginal ? DEFAULT_PHOTO_LAB : photoLab}
-                            branding={settings.branding}
-                            photosById={photosById}
-                            activeSlotIndex={activeSlotIndex}
-                            editingCropIndex={editingCropIndex}
-                            onSelectSlotTarget={(idx) =>
-                              setActiveSlotIndex((curr) => (curr === idx ? null : idx))
-                            }
-                            onEditCrop={setEditingCropIndex}
-                            onChangeAdjustment={handleChangeAdjustment}
-                            onClearSlot={handleClearSlot}
-                            onMoveSlot={handleMoveSlot}
-                            onDropPhotoToSlot={handleDropPhotoToSlot}
-                          />
-                          {filledCount === 0 && (
-                            <p className="mt-2 text-[11px] text-ink-subtle font-light text-center">
-                              เลือกภาพจากด้านซ้ายเพื่อดูพรีวิวขนาดจริง
-                            </p>
-                          )}
-                        </div>
-
-                        <div className={isLandscapeTpl ? "flex flex-col gap-3" : "col-span-4 flex flex-col gap-2.5 pt-1"}>
-                          <div>
-                            <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">
-                              Progress
-                            </div>
-                            <div className="text-base font-semibold text-ink tabular-nums">
-                              {filledCount} / {requiredSlots} รูป
-                            </div>
-                            <div className="flex items-center gap-1 mt-1.5">
-                              {slots.map((s, idx) => (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() =>
-                                    setActiveSlotIndex((curr) => (curr === idx ? null : idx))
-                                  }
-                                  className={`h-1.5 flex-1 rounded-full ${
-                                    s ? "bg-accent" : activeSlotIndex === idx ? "bg-accent/50 animate-pulse" : "bg-line"
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          </div>
-
-                          {filledCount > 0 && (
-                            <div className="flex flex-col gap-1">
-                              <div className="grid grid-cols-2 gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setAdjustments((prev) => prev.map((a) => ({ ...a, fit: "cover" })))
-                                  }
-                                  className={`rounded-lg py-1.5 text-[10px] font-semibold border ${
-                                    !allContain
-                                      ? "border-accent bg-accent-soft text-accent"
-                                      : "border-line bg-surface text-ink-muted"
-                                  }`}
-                                >
-                                  เต็มกรอบ
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setAdjustments((prev) =>
-                                      prev.map(() => ({
-                                        offsetX: 0,
-                                        offsetY: 0,
-                                        zoom: 1,
-                                        fit: "contain",
-                                      }))
-                                    )
-                                  }
-                                  className={`rounded-lg py-1.5 text-[10px] font-semibold border ${
-                                    allContain
-                                      ? "border-accent bg-accent-soft text-accent"
-                                      : "border-line bg-surface text-ink-muted"
-                                  }`}
-                                >
-                                  เห็นครบ
-                                </button>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setEditingCropIndex((curr) =>
-                                    curr !== null ? null : firstFilledIdx
-                                  )
-                                }
-                                className="w-full inline-flex items-center justify-center gap-1 rounded-xl border border-line bg-surface py-1.5 text-[10px] font-medium text-ink"
-                              >
-                                <IconCrop className="w-3 h-3" />
-                                จัดตำแหน่ง / ซูม
-                              </button>
-                            </div>
-                          )}
-
-                          <div>
-                            <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle mb-1">
-                              Color Tone
-                            </div>
-                            <div className={isLandscapeTpl ? "grid grid-cols-4 gap-1" : "grid grid-cols-2 gap-1"}>
-                              {FILTER_OPTIONS.map((f) => (
-                                <button
-                                  key={f.id}
-                                  type="button"
-                                  onClick={() => setPhotoFilter(f.id)}
-                                  className={`rounded-lg py-1.5 text-[10px] font-semibold border ${
-                                    photoFilter === f.id
-                                      ? "border-accent bg-accent-soft text-accent"
-                                      : "border-line bg-surface text-ink-muted"
-                                  }`}
-                                >
-                                  {f.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setLabOpen((v) => !v)}
-                            className={`w-full rounded-xl border py-1.5 text-[11px] font-medium transition ${
-                              labOpen || labModified
-                                ? "border-accent bg-accent-soft text-accent"
-                                : "border-line bg-surface text-ink-muted hover:text-ink"
-                            }`}
-                          >
-                            Photo Lab {labModified ? "• ปรับแล้ว" : ""}
-                          </button>
-
-                          <div className="flex gap-1">
-                            {requiredSlots > 1 && (
-                              <button
-                                type="button"
-                                onClick={handleReverseSlots}
-                                disabled={filledCount < 2}
-                                className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl border border-line bg-surface disabled:opacity-40 py-1.5 text-[10px] font-medium text-ink"
-                              >
-                                <IconShuffle className="w-3 h-3" />
-                                สลับ
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={handleClearAllSlots}
-                              disabled={filledCount === 0}
-                              className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl border border-line bg-surface disabled:opacity-40 py-1.5 text-[10px] font-medium text-ink-muted"
-                            >
-                              <IconTrash className="w-3 h-3" />
-                              ล้าง
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Collapsible Photo Lab Sliders + 4 Wedding Presets + Hold-to-Compare */}
-                  {labOpen && (
-                    <div className="rounded-2xl border border-line bg-surface-subtle/70 p-3 space-y-2.5 animate-fade-up">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold text-ink">Photo Lab</span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onPointerDown={() => setComparingOriginal(true)}
-                            onPointerUp={() => setComparingOriginal(false)}
-                            onPointerLeave={() => setComparingOriginal(false)}
-                            onPointerCancel={() => setComparingOriginal(false)}
-                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium select-none transition ${
-                              comparingOriginal
-                                ? "border-accent bg-accent text-white"
-                                : "border-line bg-surface text-ink-muted hover:text-ink"
-                            }`}
-                          >
-                            กดค้างเทียบก่อน-หลัง
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleSaveSettings({ photoLab })}
-                            className="text-accent font-semibold text-[10.5px]"
-                          >
-                            จำค่า
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-4 gap-1">
-                        {PHOTO_LAB_PRESETS.map((pr) => {
-                          const active =
-                            photoLab.brightness === pr.value.brightness &&
-                            photoLab.contrast === pr.value.contrast &&
-                            photoLab.warmth === pr.value.warmth &&
-                            photoLab.saturation === pr.value.saturation &&
-                            photoLab.softGlow === pr.value.softGlow;
-                          return (
-                            <button
-                              key={pr.id}
-                              type="button"
-                              onClick={() => setPhotoLab({ ...pr.value })}
-                              className={`rounded-lg py-1 text-[9.5px] font-medium border transition ${
-                                active
-                                  ? "border-accent bg-accent-soft text-accent"
-                                  : "border-line bg-surface text-ink-muted hover:text-ink"
-                              }`}
-                            >
-                              {pr.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {(
-                        [
-                          ["brightness", "ความสว่าง", -30, 30],
-                          ["contrast", "คอนทราสต์", -30, 30],
-                          ["warmth", "โทนอุ่น", -30, 30],
-                          ["saturation", "ความสดสี", -50, 50],
-                          ["softGlow", "Soft Glow", 0, 40],
-                        ] as const
-                      ).map(([key, label, min, max]) => (
-                        <label key={key} className="flex items-center gap-2 text-[10px] text-ink-muted">
-                          <span className="w-16 shrink-0">{label}</span>
-                          <input
-                            type="range"
-                            min={min}
-                            max={max}
-                            step={1}
-                            value={photoLab[key]}
-                            onChange={(e) =>
-                              setPhotoLab((prev) => ({
-                                ...prev,
-                                [key]: Number(e.target.value),
-                              }))
-                            }
-                            className="flex-1 accent-[#9E7C44]"
-                          />
-                          <span className="w-7 text-right tabular-nums">{photoLab[key]}</span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Copies & Actions */}
-                  <div className="border-t border-line pt-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="text-xs font-medium text-ink">จำนวนแผ่น</div>
-                        <div className="text-[11px] text-ink-subtle tabular-nums">
-                          {template?.layoutMode === "postcard"
-                            ? `โปสต์การ์ด ${copies} ใบ`
-                            : `สติ๊กเกอร์ ${copies * 2} แถบ`}
-                        </div>
-                      </div>
-                      <div className="inline-flex items-center rounded-full border border-line bg-surface-subtle p-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setCopies((c) => Math.max(1, c - 1))}
-                          disabled={copies <= 1}
-                          className="w-7 h-7 rounded-full hover:bg-surface disabled:opacity-35 flex items-center justify-center"
-                        >
-                          <IconMinus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="w-8 text-center text-sm font-semibold tabular-nums">
-                          {copies}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setCopies((c) => Math.min(10, c + 1))}
-                          disabled={copies >= 10}
-                          className="w-7 h-7 rounded-full hover:bg-surface disabled:opacity-35 flex items-center justify-center"
-                        >
-                          <IconPlus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {mode === "operator" && (
-                      <button
-                        type="button"
-                        onClick={() => setPrintImmediately((v) => !v)}
-                        className="w-full flex items-center justify-between rounded-xl border border-line bg-surface-subtle/60 px-3 py-2 text-left"
-                      >
-                        <span className="text-xs text-ink font-medium">สั่งพิมพ์ออกเครื่องทันที</span>
-                        <span
-                          className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
-                            printImmediately ? "bg-accent" : "bg-line-strong"
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-4 w-4 rounded-full bg-white shadow transform transition-transform mt-0.5 ${
-                              printImmediately ? "translate-x-[18px]" : "translate-x-0.5"
-                            }`}
-                          />
-                        </span>
-                      </button>
-                    )}
-
-                    <div className="grid grid-cols-12 gap-2">
-                      <button
-                        type="button"
-                        disabled={filledCount === 0 || submitting}
-                        onClick={() => setPreviewOpen(true)}
-                        className="col-span-5 inline-flex items-center justify-center gap-1.5 rounded-xl border border-line hover:border-accent/50 bg-surface hover:bg-accent-soft/40 disabled:opacity-35 py-3 text-xs font-medium tracking-[0.02em] text-ink transition-all duration-200 whitespace-nowrap"
-                      >
-                        <IconEye className="w-4 h-4 shrink-0" />
-                        พรีวิว
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={filledCount === 0 || submitting}
-                        onClick={handleComposeAndPrint}
-                        className="col-span-7 inline-flex items-center justify-center gap-1.5 rounded-xl bg-btn-primary hover:bg-btn-primary-hover disabled:opacity-35 py-3 text-[13px] font-medium tracking-[0.02em] text-btn-primary-text shadow-card hover:shadow-strip transition-all duration-200 active:scale-[0.988] whitespace-nowrap"
-                      >
-                        {submitting ? (
-                          <>
-                            <IconLoader className="w-4 h-4 animate-spin shrink-0" />
-                            กำลังประกอบ...
-                          </>
-                        ) : mode === "cowork" && !settings.autoPrintCowork ? (
-                          <>
-                            <IconCheck className="w-4 h-4 shrink-0" />
-                            ส่งอนุมัติพิมพ์
-                          </>
-                        ) : printImmediately ? (
-                          <>
-                            <IconPrinter className="w-4 h-4 shrink-0" />
-                            พิมพ์ทันที
-                          </>
-                        ) : (
-                          <>
-                            <IconQr className="w-4 h-4 shrink-0" />
-                            สร้าง QR เท่านั้น
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
+            <div className="ctl">
+              {editingCropIndex !== null && slots[editingCropIndex] ? (
+                <SlotEditor
+                  index={editingCropIndex}
+                  count={requiredSlots}
+                  value={adjustments[editingCropIndex] ?? DEFAULT_ADJ}
+                  onChange={(adj) => handleChangeAdjustment(editingCropIndex, adj)}
+                  onMove={(to) => {
+                    handleMoveSlot(editingCropIndex, to);
+                    setEditingCropIndex(to);
+                  }}
+                  onReplace={() => {
+                    setActiveSlotIndex(editingCropIndex);
+                    setEditingCropIndex(null);
+                  }}
+                  onRemove={() => handleClearSlot(editingCropIndex)}
+                  onDone={() => setEditingCropIndex(null)}
+                />
               ) : (
-                /* Queue Tab (with Cowork Approval!) */
-                <div className="p-4 flex flex-col gap-3">
-                  <div className="relative">
-                    <IconSearch className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={jobSearch}
-                      onChange={(e) => setJobSearch(e.target.value)}
-                      placeholder="ค้นหารหัส #uuid..."
-                      className="w-full rounded-xl border border-line bg-surface-subtle/60 pl-8 pr-3 py-2 text-xs text-ink"
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ["all", "ทั้งหมด"],
-                        ["awaiting", `รออนุมัติ${awaitingCount ? ` (${awaitingCount})` : ""}`],
-                        ["pending", "รอพิมพ์"],
-                        ["done", "สำเร็จ"],
-                        ["failed", "ผิดพลาด"],
-                      ] as const
-                    ).map(([key, label]) => (
+                <>
+                  <div className="opts" role="group" aria-label="โทนสี">
+                    {FILTER_OPTIONS.map((f) => (
                       <button
-                        key={key}
+                        key={f.id}
                         type="button"
-                        onClick={() => setJobFilter(key)}
-                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                          jobFilter === key
-                            ? "bg-btn-primary text-btn-primary-text"
-                            : key === "awaiting" && awaitingCount > 0
-                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35"
-                            : "bg-surface-subtle text-ink-muted border border-line"
-                        }`}
+                        aria-pressed={photoFilter === f.id}
+                        onClick={() => setPhotoFilter(f.id)}
                       >
-                        {label}
+                        {f.label}
                       </button>
                     ))}
                   </div>
 
-                  <div className="flex flex-col gap-2 max-h-[58vh] overflow-y-auto pr-0.5">
-                    {filteredJobs.length === 0 ? (
-                      <div className="py-10 text-center text-xs text-ink-subtle">
-                        ยังไม่มีรายการพิมพ์ที่ตรงเงื่อนไข
-                      </div>
-                    ) : (
-                      filteredJobs.map((job) => (
-                        <div
-                          key={job.id}
-                          className={`group flex items-center gap-3 rounded-2xl border p-2.5 transition ${
-                            job.printStatus === "awaiting_approval"
-                              ? "border-amber-500/45 bg-amber-500/5"
-                              : "border-line bg-surface"
-                          }`}
-                        >
+                  {filledCount === 0 ? (
+                    <p className="small mute">แตะรูปเพื่อทำการ์ด</p>
+                  ) : (
+                    filledCount < requiredSlots && (
+                      <p className="small mute">
+                        เลือกแล้ว {filledCount} จาก {requiredSlots} รูป ช่องที่เหลือจะใช้รูปซ้ำ
+                      </p>
+                    )
+                  )}
+
+                  {(printerReady || isCowork) && (
+                    <div className="row">
+                      {isCowork ? (
+                        <span>จำนวนพิมพ์</span>
+                      ) : (
+                        <label className="check">
+                          <input
+                            id="print-now"
+                            type="checkbox"
+                            checked={printImmediately}
+                            onChange={(e) => setPrintImmediately(e.target.checked)}
+                          />
+                          พิมพ์ด้วย
+                        </label>
+                      )}
+                      {willPrint && (
+                        <div className="count">
                           <button
                             type="button"
-                            onClick={() => setActiveJobId(job.id)}
-                            className="shrink-0 overflow-hidden rounded-[4px] border border-line shadow-sm bg-[#FAF7F2]"
+                            aria-label="ลดจำนวน"
+                            disabled={copies <= 1}
+                            onClick={() => setCopies((c) => Math.max(1, c - 1))}
                           >
-                            <img
-                              src={`${ENGINE_URL}${job.stripFileUrl}`}
-                              alt={job.uuid}
-                              className="w-10 h-[68px] object-cover"
-                            />
+                            −
                           </button>
-
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-xs font-medium text-ink truncate">
-                                #{job.uuid}
-                              </span>
-                              <span className="text-[10px] text-ink-subtle shrink-0 tabular-nums">
-                                {formatRelativeTime(job.createdAt)}
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-surface-subtle border border-line px-2 py-0.5 text-[10px] text-ink-muted">
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    job.printStatus === "failed"
-                                      ? "bg-rose-500"
-                                      : job.printStatus === "awaiting_approval" ||
-                                        job.printStatus === "pending" ||
-                                        job.printStatus === "printing"
-                                      ? "bg-amber-500 animate-pulse"
-                                      : "bg-emerald-500"
-                                  }`}
-                                />
-                                {job.printStatus === "awaiting_approval"
-                                  ? "รออนุมัติ"
-                                  : job.printStatus === "mock_printed"
-                                  ? "Mock"
-                                  : job.printStatus}
-                              </span>
-                              <span className="rounded-full bg-surface-subtle border border-line px-2 py-0.5 text-[10px] text-ink-subtle tabular-nums">
-                                ×{job.copies}
-                              </span>
-                              {job.createdBy === "cowork" && (
-                                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] text-accent">
-                                  Cowork
-                                </span>
-                              )}
-                            </div>
-
-                            {job.printStatus === "failed" && job.errorMessage && (
-                              <div className="mt-1 text-[10px] text-rose-600 dark:text-rose-400 leading-snug break-words">
-                                {job.errorMessage}
-                              </div>
-                            )}
-
-                            <div className="flex flex-wrap items-center gap-2.5 mt-2">
-                              {job.printStatus === "awaiting_approval" && mode === "operator" && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleApproveJob(job.id)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-btn-primary text-btn-primary-text px-2.5 py-1 text-[11px] font-semibold"
-                                >
-                                  <IconPrinter className="w-3 h-3" />
-                                  อนุมัติ &amp; พิมพ์
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setActiveJobId(job.id)}
-                                className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
-                              >
-                                <IconQr className="w-3 h-3" />
-                                QR
-                              </button>
-                              {mode === "operator" && job.printStatus !== "awaiting_approval" && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleReprint(job.id)}
-                                  className="inline-flex items-center gap-1 text-[11px] text-ink-muted hover:text-ink"
-                                >
-                                  <IconRefresh className="w-3 h-3" />
-                                  พิมพ์ซ้ำ
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleArchiveJob(job.id)}
-                                className="ml-auto inline-flex items-center gap-1 text-[11px] text-ink-subtle hover:text-rose-600"
-                              >
-                                <IconTrash className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
+                          {copies} แผ่น
+                          <button
+                            type="button"
+                            aria-label="เพิ่มจำนวน"
+                            disabled={copies >= 10}
+                            onClick={() => setCopies((c) => Math.min(10, c + 1))}
+                          >
+                            +
+                          </button>
                         </div>
-                      ))
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="go"
+                    disabled={filledCount === 0 || submitting}
+                    onClick={() => void handleComposeAndPrint()}
+                  >
+                    {submitting
+                      ? "กำลังสร้าง"
+                      : needsApproval
+                      ? "ส่งให้โต๊ะหลัก"
+                      : willPrint
+                      ? "สร้าง QR และพิมพ์"
+                      : "สร้าง QR"}
+                  </button>
+
+                  <div className="links">
+                    <button
+                      type="button"
+                      className="txt"
+                      disabled={filledCount === 0}
+                      onClick={() => setPreviewOpen(true)}
+                    >
+                      ดูก่อนพิมพ์
+                    </button>
+                    <button
+                      type="button"
+                      className="txt"
+                      aria-expanded={labOpen}
+                      onClick={() => setLabOpen((v) => !v)}
+                    >
+                      {labOpen ? "เก็บตัวเลือก" : "ปรับการ์ด"}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {labOpen && editingCropIndex === null && (
+                <div>
+                  <div className="row">
+                    <span>{template?.name}</span>
+                    {isOperatorRole && (
+                      <button type="button" className="txt" onClick={() => openSettingsTab("frame")}>
+                        เปลี่ยนกรอบและข้อความ
+                      </button>
                     )}
                   </div>
+                  {filledCount > 0 && (
+                    <div className="row">
+                      <div className="opts" role="group" aria-label="การวางรูป">
+                        <button
+                          type="button"
+                          aria-pressed={!allContain}
+                          onClick={() => setAdjustments((p) => p.map((a) => ({ ...a, fit: "cover" })))}
+                        >
+                          เต็มกรอบ
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={allContain}
+                          onClick={() =>
+                            setAdjustments((p) => p.map(() => ({ ...DEFAULT_ADJ, fit: "contain" })))
+                          }
+                        >
+                          เห็นครบทั้งรูป
+                        </button>
+                      </div>
+                      <div className="links">
+                        <button
+                          type="button"
+                          className="txt"
+                          onClick={() => setEditingCropIndex(slots.findIndex(Boolean))}
+                        >
+                          เลื่อนและซูม
+                        </button>
+                        {filledCount > 1 && (
+                          <button type="button" className="txt" onClick={handleReverseSlots}>
+                            สลับลำดับ
+                          </button>
+                        )}
+                        <button type="button" className="txt" onClick={handleClearAllSlots}>
+                          ล้างรูป
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="opts" role="group" aria-label="ชุดปรับสี">
+                    {PHOTO_LAB_PRESETS.map((pr) => (
+                      <button
+                        key={pr.id}
+                        type="button"
+                        aria-pressed={LAB_SLIDERS.every(([k]) => photoLab[k] === pr.value[k])}
+                        onClick={() => setPhotoLab({ ...pr.value })}
+                      >
+                        {pr.label}
+                      </button>
+                    ))}
+                  </div>
+                  {LAB_SLIDERS.map(([key, label, max]) => (
+                    <label className="slide" key={key}>
+                      {label}
+                      <input
+                        id={`lab-${key}`}
+                        type="range"
+                        min={key === "softGlow" ? 0 : -max}
+                        max={max}
+                        value={photoLab[key]}
+                        onChange={(e) =>
+                          setPhotoLab((prev) => ({ ...prev, [key]: Number(e.target.value) }))
+                        }
+                      />
+                      <span>{photoLab[key]}</span>
+                    </label>
+                  ))}
+                  <div className="links">
+                    <button
+                      type="button"
+                      className="txt select-none"
+                      onPointerDown={() => setComparingOriginal(true)}
+                      onPointerUp={() => setComparingOriginal(false)}
+                      onPointerLeave={() => setComparingOriginal(false)}
+                      onPointerCancel={() => setComparingOriginal(false)}
+                    >
+                      กดค้างดูก่อนปรับ
+                    </button>
+                    {isOperatorRole && (
+                      <button
+                        type="button"
+                        className="txt"
+                        onClick={() => void handleSaveSettings({ photoLab })}
+                      >
+                        ใช้สีนี้ทั้งงาน
+                      </button>
+                    )}
+                  </div>
+                  {settings.activeLutId && (
+                    <p className="small mute">
+                      ใช้ไฟล์สี {luts.find((l) => l.id === settings.activeLutId)?.name || settings.activeLutId}{" "}
+                      ตอนสร้างการ์ด ตัวอย่างบนจอนี้ยังไม่รวมไฟล์สี
+                    </p>
+                  )}
                 </div>
               )}
+              {!isCowork && health && !station.ok && (
+                <p className="small bad">{station.text}</p>
+              )}
             </div>
+          </section>
+        </div>
+      )}
 
-            {panelTab === "compose" && latestJob && mobileView !== "queue" && (
-              <div className="hidden lg:flex rounded-2xl bg-surface border border-line shadow-card p-3 items-center gap-3">
-                <img
-                  src={`${ENGINE_URL}${latestJob.stripFileUrl}`}
-                  alt={latestJob.uuid}
-                  onClick={() => setActiveJobId(latestJob.id)}
-                  className="w-8 h-16 rounded-[3px] object-cover border border-line cursor-pointer shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[10px] uppercase tracking-[0.14em] text-ink-subtle font-semibold">
-                    งานล่าสุด
-                  </div>
-                  <div className="font-mono text-xs text-ink truncate mt-0.5">
-                    #{latestJob.uuid} • {formatRelativeTime(latestJob.createdAt)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveJobId(latestJob.id)}
-                  className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-line bg-surface-subtle px-3 py-1.5 text-xs font-medium text-ink"
-                >
-                  <IconQr className="w-3.5 h-3.5" />
-                  QR
+      {isWorkMode && view === "sent" && (
+        <div className="pane">
+          <div className="row">
+            <h2>ส่งแล้ว</h2>
+            <div className="links">
+              {isOperatorRole && (
+                <button type="button" className="txt" onClick={() => switchMode("gallery", false)}>
+                  เปิดจอให้แขก
                 </button>
-              </div>
+              )}
+            </div>
+          </div>
+          <div className="find">
+            <input
+              id="job-search"
+              type="search"
+              aria-label="รหัสรูป"
+              placeholder="รหัสรูป"
+              value={jobSearch}
+              onChange={(e) => setJobSearch(e.target.value)}
+            />
+            <div className="opts" role="group" aria-label="สถานะ">
+              {(
+                [
+                  ["all", "ทั้งหมด"],
+                  ["awaiting", `รออนุมัติ${awaitingCount ? ` ${awaitingCount}` : ""}`],
+                  ["pending", `รอพิมพ์${pendingPrintCount ? ` ${pendingPrintCount}` : ""}`],
+                  ["done", "เสร็จแล้ว"],
+                  ["failed", "ไม่สำเร็จ"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={jobFilter === key}
+                  onClick={() => setJobFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <ul className="list">
+            {filteredJobs.length === 0 && (
+              <li className="mute">
+                {jobs.length ? "ไม่มีรายการในส่วนนี้" : "การ์ดที่สร้างแล้วจะอยู่ที่นี่ แตะเพื่อเปิด QR อีกครั้ง"}
+              </li>
             )}
-          </aside>
-        </main>
-      ) : (
-        /* ==================== IPAD SHARING STATION ==================== */
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-8 py-6 sm:py-10">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-8 sm:mb-12 pb-6 border-b border-line/70">
-            <div>
-              <div className="inline-flex items-center gap-2.5 text-[10px] font-medium uppercase tracking-[0.28em] text-accent">
-                <span className="h-px w-5 bg-accent/60" />
-                <span>189 Wedding Studio</span>
-                <span className="w-1 h-1 rounded-full bg-accent animate-pulse" />
-                <span>Gallery</span>
-              </div>
-              <h1 className="font-serif text-3xl sm:text-4xl lg:text-[42px] font-normal tracking-[0.01em] text-ink mt-2 leading-tight text-balance">
-                {activeEvent?.name || "Memories from Tonight"}
-              </h1>
-              <p className="text-[13px] text-ink-muted mt-1.5 font-light">
-                แตะที่ภาพของคุณเพื่อสแกน QR Code บันทึกลงมือถือได้ทันที
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-              <span className="text-xs text-ink-muted tabular-nums bg-surface border border-line rounded-full px-3 py-1.5">
-                ทั้งหมด {jobs.length} ชุด
-              </span>
-              {!kioskLocked && (
+            {filteredJobs.map((job) => (
+              <li key={job.id} className="job">
                 <button
                   type="button"
-                  onClick={() => {
-                    switchMode("gallery", true);
-                    pushToast("ล็อกเป็นโหมด Kiosk สำหรับแขกแล้ว", "accent");
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-2 text-xs font-medium text-ink"
+                  className="thumb"
+                  aria-label={`เปิด QR ${job.uuid}`}
+                  onClick={() => setActiveJobId(job.id)}
                 >
-                  <IconLock className="w-3.5 h-3.5" />
-                  ล็อก Kiosk
+                  <img src={`${ENGINE_URL}${job.stripFileUrl}`} alt="" loading="lazy" />
                 </button>
-              )}
+                <div className="grow">
+                  <div>
+                    {job.uuid} <span className="small mute">{formatRelativeTime(job.createdAt)}</span>
+                  </div>
+                  <div className={job.printStatus === "failed" ? "small bad" : "small mute"}>
+                    {jobStatusText(job)} · {job.copies} แผ่น
+                    {job.createdBy === "cowork" ? " · จากผู้ช่วย" : ""}
+                    {job.printStatus === "failed" && job.errorMessage ? ` · ${job.errorMessage}` : ""}
+                  </div>
+                </div>
+                <div className="links">
+                  {job.printStatus === "awaiting_approval" && mode === "operator" && (
+                    <button type="button" className="go fit" onClick={() => void handleApproveJob(job.id)}>
+                      อนุมัติและพิมพ์
+                    </button>
+                  )}
+                  <button type="button" className="txt" onClick={() => setActiveJobId(job.id)}>
+                    เปิด QR
+                  </button>
+                  {mode === "operator" && job.printStatus !== "awaiting_approval" && (
+                    <button type="button" className="txt" onClick={() => void handleReprint(job.id)}>
+                      {job.printStatus === "failed" ? "พิมพ์อีกครั้ง" : "พิมพ์เพิ่ม"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={removingJobId === job.id ? "txt bad" : "txt"}
+                    onClick={() => {
+                      if (removingJobId !== job.id) return setRemovingJobId(job.id);
+                      setRemovingJobId(null);
+                      void handleArchiveJob(job.id);
+                    }}
+                  >
+                    {removingJobId === job.id ? "แตะอีกครั้งเพื่อเอาออก" : "เอาออก"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!isWorkMode && (
+        <div className="pane">
+          <div className="row">
+            <div>
+              <h1>{activeEvent?.name || "รูปจากงานคืนนี้"}</h1>
+              <p className="mute">แตะรูปของคุณ แล้วสแกนเพื่อบันทึก</p>
+            </div>
+            <div className="links">
               {jobs.length > 0 && (
                 <button
                   type="button"
+                  className="txt"
                   onClick={() => {
                     setSpotlightIdx(0);
                     setSpotlightOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-btn-primary text-btn-primary-text px-4 py-2 text-xs font-semibold shadow-sm"
                 >
-                  <IconPlay className="w-3.5 h-3.5" />
-                  โหมดตั้งโชว์
+                  โชว์ทีละรูป
+                </button>
+              )}
+              {!kioskLocked && (
+                <button type="button" className="go fit" onClick={() => switchMode("gallery", true)}>
+                  ล็อกจอให้แขกใช้
                 </button>
               )}
             </div>
           </div>
-
           {jobs.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-line-strong bg-surface/60 px-6 py-24 text-center">
-              <p className="font-serif text-2xl text-ink">ภาพกำลังจะมาถึงเร็ว ๆ นี้</p>
+            <div className="message" style={{ minHeight: "50dvh" }}>
+              <h2>รูปแรกกำลังจะมา</h2>
             </div>
           ) : (
-            <div className="columns-2 sm:columns-3 md:columns-4 lg:columns-5 gap-5">
-              {jobs.map((job, idx) => (
-                <button
-                  key={job.id}
-                  type="button"
-                  onClick={() => setActiveJobId(job.id)}
-                  className="group w-full break-inside-avoid mb-5 flex flex-col items-center text-left animate-fade-up"
-                  style={{ animationDelay: `${Math.min(idx, 8) * 35}ms` }}
-                >
-                  <div className="w-full rounded-xl bg-surface border border-line/90 p-3 shadow-card group-hover:border-accent/45 group-hover:shadow-strip group-hover:-translate-y-1 transition-all duration-300 ease-studio">
-                    <img
-                      src={`${ENGINE_URL}${job.stripFileUrl}`}
-                      alt={`Photo strip ${job.uuid}`}
-                      loading="lazy"
-                      className="w-full block rounded-[3px] bg-[#FAF7F2]"
-                    />
-                  </div>
-                  <div className="mt-2 flex items-center justify-between w-full px-1 text-[11px] text-ink-subtle">
-                    <span className="font-mono">#{job.uuid.slice(0, 8)}</span>
-                    <span className="tabular-nums">{formatRelativeTime(job.createdAt)}</span>
-                  </div>
+            <div className="wallgrid" style={{ paddingInline: 0, marginTop: 18 }}>
+              {jobs.map((job) => (
+                <button key={job.id} type="button" onClick={() => setActiveJobId(job.id)}>
+                  <img src={`${ENGINE_URL}${job.stripFileUrl}`} alt={`การ์ด ${job.uuid}`} loading="lazy" />
                 </button>
               ))}
             </div>
           )}
-        </main>
-      )}
-      </div>
-
-      {/* ==================== MOBILE BOTTOM NAV (Operator & Cowork) ==================== */}
-      {isWorkMode && (
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 border-t border-line bg-canvas/95 backdrop-blur-xl grid grid-cols-4 px-2 pb-[env(safe-area-inset-bottom)]">
-          <button
-            type="button"
-            onClick={() => setMobileView("photos")}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-              mobileView === "photos" ? "text-accent" : "text-ink-muted"
-            }`}
-          >
-            <IconGrid className="w-5 h-5" />
-            <span>รูปภาพ</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileView("compose");
-              setPanelTab("compose");
-            }}
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-              mobileView === "compose" ? "text-accent" : "text-ink-muted"
-            }`}
-          >
-            <IconFrameMark className="w-5 h-5" />
-            <span>จัดกรอบ</span>
-            {filledCount > 0 && (
-              <span className="absolute top-2 right-5 min-w-[16px] h-4 rounded-full bg-accent text-white text-[9px] font-bold flex items-center justify-center px-1">
-                {filledCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileView("queue");
-              setPanelTab("queue");
-            }}
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-              mobileView === "queue" ? "text-accent" : "text-ink-muted"
-            }`}
-          >
-            <IconPrinter className="w-5 h-5" />
-            <span>คิวพิมพ์</span>
-            {(awaitingCount > 0 || pendingPrintCount > 0) && (
-              <span className="absolute top-2 right-5 min-w-[16px] h-4 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center px-1">
-                {awaitingCount + pendingPrintCount}
-              </span>
-            )}
-          </button>
-          {isOperatorRole ? (
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-ink-muted"
-            >
-              <IconSettings className="w-5 h-5" />
-              <span>ตั้งค่า</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-ink-muted"
-            >
-              <IconUnlock className="w-5 h-5" />
-              <span>ออก</span>
-            </button>
-          )}
-        </nav>
+        </div>
       )}
 
-      {/* ==================== SPOTLIGHT DISPLAY MODE ==================== */}
       {spotlightOpen && spotlightJob && (
-        <div className="fixed inset-0 z-50 bg-canvas flex flex-col justify-between p-6 sm:p-10 animate-backdrop-in">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <span className="monogram-seal w-9 h-9 rounded-xl bg-surface border border-accent/35 text-accent flex items-center justify-center font-serif text-[15px] font-semibold">
-                189
-              </span>
-              <span className="font-serif text-2xl font-medium tracking-[0.02em] text-ink">
-                {activeEvent?.name || "189 Wedding Studio"}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSpotlightOpen(false)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-4 py-2 text-xs font-medium text-ink"
-            >
-              <IconX className="w-4 h-4" />
-              กลับสู่แกลเลอรี
-            </button>
-          </div>
-
-          <div className="flex-1 flex flex-col md:flex-row items-center justify-center gap-8 md:gap-16 py-6 min-h-0">
-            <img
-              key={spotlightJob.id}
-              src={`${ENGINE_URL}${spotlightJob.stripFileUrl}`}
-              alt={spotlightJob.uuid}
-              className="max-h-[58vh] md:max-h-[68vh] w-auto rounded-[8px] shadow-strip"
-            />
-            <div className="flex flex-col items-center text-center">
-              <div className="p-4 rounded-3xl bg-white border border-[#E4DFD5] shadow-card">
-                <QRCodeSVG
-                  value={spotlightJob.guestUrl}
-                  size={200}
-                  level="M"
-                  fgColor="#1A1917"
-                  bgColor="#FFFFFF"
-                />
+        <div className="over page" role="dialog" aria-modal="true" aria-label="โชว์ทีละรูป">
+          <div className="qrview">
+            <img src={`${ENGINE_URL}${spotlightJob.stripFileUrl}`} alt={`การ์ด ${spotlightJob.uuid}`} />
+            <section>
+              <h2>{activeEvent?.name || "189 Wedding Studio"}</h2>
+              <QRCodeSVG value={spotlightJob.guestUrl} size={300} level="M" fgColor="#141414" bgColor="#FFFFFF" />
+              <p className="mute">สแกนเพื่อรับรูปนี้</p>
+              <div className="links">
+                <button
+                  type="button"
+                  className="txt"
+                  disabled={spotlightIdx <= 0}
+                  onClick={() => setSpotlightIdx((i) => Math.max(0, i - 1))}
+                >
+                  ใหม่กว่า
+                </button>
+                <button
+                  type="button"
+                  className="txt"
+                  disabled={spotlightIdx >= jobs.length - 1}
+                  onClick={() => setSpotlightIdx((i) => Math.min(jobs.length - 1, i + 1))}
+                >
+                  ก่อนหน้านี้
+                </button>
+                <button type="button" className="txt" onClick={() => setSpotlightOpen(false)}>
+                  ดูทุกรูป
+                </button>
               </div>
-              <p className="mt-3 font-mono text-xs text-ink-muted">#{spotlightJob.uuid}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center gap-4">
-            <button
-              type="button"
-              disabled={spotlightIdx <= 0}
-              onClick={() => setSpotlightIdx((i) => Math.max(0, i - 1))}
-              className="w-10 h-10 rounded-full border border-line bg-surface disabled:opacity-35 flex items-center justify-center"
-            >
-              <IconChevronLeft className="w-5 h-5" />
-            </button>
-            <span className="text-xs text-ink-muted tabular-nums">
-              {spotlightIdx + 1} / {jobs.length}
-            </span>
-            <button
-              type="button"
-              disabled={spotlightIdx >= jobs.length - 1}
-              onClick={() => setSpotlightIdx((i) => Math.min(jobs.length - 1, i + 1))}
-              className="w-10 h-10 rounded-full border border-line bg-surface disabled:opacity-35 flex items-center justify-center"
-            >
-              <IconChevronRight className="w-5 h-5" />
-            </button>
+            </section>
           </div>
         </div>
       )}
@@ -2961,7 +2197,7 @@ export default function App() {
       {unlockOpen && (
         <div
           onClick={() => setUnlockOpen(false)}
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -2970,7 +2206,7 @@ export default function App() {
             <div className="w-11 h-11 rounded-2xl bg-accent-soft text-accent mx-auto flex items-center justify-center">
               <IconUnlock className="w-5 h-5" />
             </div>
-            <h3 className="text-sm font-semibold text-ink">ปลดล็อกโหมด Kiosk</h3>
+            <h3 className="text-sm font-semibold text-ink">ปลดล็อกจอ</h3>
             <input
               type="password"
               inputMode="numeric"
@@ -2981,12 +2217,12 @@ export default function App() {
                 setPinError(false);
               }}
               onKeyDown={(e) => e.key === "Enter" && handleUnlockKiosk()}
-              className={`w-full rounded-xl border px-3 py-2.5 text-center font-mono text-lg tracking-[0.4em] bg-surface-subtle ${
+              className={`w-full rounded-xl border px-3 py-2.5 text-center tabular-nums text-lg bg-surface-subtle ${
                 pinError ? "border-rose-500" : "border-line"
               }`}
               placeholder="••••"
             />
-            {pinError && <p className="text-xs text-rose-600">รหัส PIN ไม่ถูกต้อง</p>}
+            {pinError && <p className="text-xs text-rose-600">รหัสไม่ถูกต้อง</p>}
             <div className="flex gap-2">
               <button
                 type="button"
@@ -3019,19 +2255,8 @@ export default function App() {
           branding={settings.branding}
           photosById={photosById}
           copies={copies}
-          printImmediately={printImmediately}
+          printImmediately={willPrint}
           submitting={submitting}
-          onChangeFilter={setPhotoFilter}
-          onChangeAllFit={(fit) =>
-            setAdjustments((prev) =>
-              prev.map((a) =>
-                fit === "contain"
-                  ? { offsetX: 0, offsetY: 0, zoom: 1, fit: "contain" }
-                  : { ...a, fit: "cover" }
-              )
-            )
-          }
-          onChangeCopies={setCopies}
           onEditCropAndClose={() => {
             setPreviewOpen(false);
             const firstIdx = slots.findIndex(Boolean);
@@ -3061,7 +2286,10 @@ export default function App() {
           onDeleteTemplate={handleDeleteTemplate}
           onUploadLut={handleUploadLut}
           onDeleteLut={handleDeleteLut}
-          onCreateEvent={handleCreateEvent}
+          onOpenWizard={() => {
+            setSettingsOpen(false);
+            setWizardOpen(true);
+          }}
           onUpdateEvent={handleUpdateEvent}
           onActivateEvent={handleActivateEvent}
           onUploadEventMedia={handleUploadEventMedia}

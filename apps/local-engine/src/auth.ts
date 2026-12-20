@@ -208,8 +208,10 @@ export function resolveAuthState(
   const token = (explicitToken || extractBearerToken(headers)).trim();
   const sessionRole = getSessionRole(token);
 
+  // Guests share the venue Wi-Fi, so every other device must sign in. Only this laptop is trusted,
+  // unless the owner also asked for a PIN here.
   const authRequired =
-    meta.isPublicAccess || (cfg.requireLoginOnLan && Boolean(cfg.operatorHash));
+    !meta.isLocalHost || (cfg.requireLoginOnLan && Boolean(cfg.operatorHash));
 
   if (sessionRole) {
     return {
@@ -390,7 +392,7 @@ export function updateAuthConfig(
 
   if (patch.requireLoginOnLan !== undefined) {
     if (patch.requireLoginOnLan && !cfg.operatorHash) {
-      throw new Error("กรุณาตั้งรหัส Operator ก่อนเปิดบังคับ Login ในวง Wi-Fi");
+      throw new Error("กรุณาตั้งรหัส Operator ก่อนเปิดใช้รหัสบนโน้ตบุ๊กเครื่องนี้");
     }
     cfg.requireLoginOnLan = Boolean(patch.requireLoginOnLan);
   } else if (!cfg.operatorHash) {

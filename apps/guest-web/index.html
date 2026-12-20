@@ -7,78 +7,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,400&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&family=Noto+Serif+Thai:wght@300;400;500&display=swap"
       rel="stylesheet"
     />
-    <style>
-      * { box-sizing: border-box; }
-      html { scroll-behavior: smooth; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        color: #171512;
-        background:
-          radial-gradient(ellipse 90% 45% at 50% -8%, rgba(158, 124, 68, 0.09), transparent 70%),
-          linear-gradient(180deg, #FCFAF6 0%, #F7F3EC 55%, #EFE9DE 100%);
-        font-family: "IBM Plex Sans Thai", system-ui, -apple-system, sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      @keyframes riseIn {
-        from { opacity: 0; transform: translateY(14px) scale(0.988); }
-        to { opacity: 1; transform: translateY(0) scale(1); }
-      }
-      .rise-in { animation: riseIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
-      .strip-img { transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
-      .strip-img:active { transform: scale(0.988); }
-      .primary-btn {
-        transition: background-color 0.2s ease, transform 0.16s ease, opacity 0.2s ease, box-shadow 0.2s ease;
-      }
-      .primary-btn:hover:not(:disabled) { background-color: #2C2822 !important; box-shadow: 0 10px 24px rgba(23,21,18,0.14); }
-      .primary-btn:active:not(:disabled) { transform: scale(0.988); }
-      .ghost-btn {
-        transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
-      }
-      .ghost-btn:hover { background-color: #F4EFE6 !important; border-color: #9E7C44 !important; }
-      .masonry-grid { columns: 2; column-gap: 14px; }
-      @media (min-width: 640px) { .masonry-grid { columns: 3; } }
-      @media (min-width: 900px) { .masonry-grid { columns: 4; } }
-      @media (min-width: 1120px) { .masonry-grid { columns: 5; } }
-      .masonry-card { break-inside: avoid; page-break-inside: avoid; margin-bottom: 14px; display: block; transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease; }
-      .masonry-card:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(23,21,18,0.08); border-color: #9E7C44 !important; }
-      h1, h2 { text-wrap: balance; }
-      .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
-      .no-scrollbar::-webkit-scrollbar { display: none; }
-      .studio-header-nav { order: 3; width: 100%; justify-content: flex-start; }
-      @media (min-width: 768px) {
-        .studio-header-nav { order: 2; width: auto; justify-content: center; }
-        .studio-header-actions { order: 3 !important; }
-      }
-      .atelier-shell { display: flex; min-height: calc(100vh - 68px); }
-      .atelier-rail { display: none; }
-      .atelier-center-pill { display: none; }
-      .atelier-desktop-only { display: none !important; }
-      .atelier-mobile-bar { display: flex; }
-      .atelier-main { flex: 1; min-width: 0; padding: 14px; }
-      .atelier-studio-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-      .atelier-hero-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
-      @media (min-width: 520px) {
-        .atelier-hero-split { grid-template-columns: minmax(0, 1.35fr) minmax(150px, 0.85fr); }
-      }
-      @media (min-width: 900px) {
-        .atelier-center-pill { display: inline-flex; }
-        .atelier-desktop-only { display: inline-flex !important; }
-      }
-      @media (min-width: 1024px) {
-        .atelier-mobile-bar { display: none; }
-        .atelier-rail { display: flex; flex-direction: column; justify-content: space-between; flex-shrink: 0; position: sticky; top: 68px; height: calc(100vh - 68px); border-right: 1px solid #E8E2D7; background: rgba(252,250,246,0.78); backdrop-filter: blur(14px); transition: width 0.24s ease; }
-        .atelier-main { padding: 20px 24px 40px; }
-        .atelier-studio-grid { grid-template-columns: minmax(0, 1.32fr) minmax(390px, 0.96fr); gap: 20px; }
-      }
-      @media print {
-        .no-print { display: none !important; }
-        body { background: #FFFFFF !important; }
-      }
-    </style>
   </head>
   <body>
     <div id="root"></div>

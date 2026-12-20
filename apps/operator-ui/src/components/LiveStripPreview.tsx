@@ -8,14 +8,7 @@ import {
   type SlotAdjustment,
   type TemplateConfig,
 } from "@backdrop/shared";
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconCrop,
-  IconPlus,
-  IconQr,
-  IconX,
-} from "./Icons";
+import { IconPlus, IconQr } from "./Icons";
 
 export const CSS_FILTER_MAP: Record<PhotoFilter, string> = {
   original: "none",
@@ -165,8 +158,6 @@ interface LiveStripPreviewProps {
   editingCropIndex: number | null;
   onSelectSlotTarget: (index: number) => void;
   onEditCrop: (index: number | null) => void;
-  onChangeAdjustment: (index: number, adj: SlotAdjustment) => void;
-  onClearSlot: (index: number) => void;
   onMoveSlot: (fromIndex: number, toIndex: number) => void;
   onDropPhotoToSlot: (photoId: string, slotIndex: number) => void;
 }
@@ -193,8 +184,6 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
   editingCropIndex,
   onSelectSlotTarget,
   onEditCrop,
-  onChangeAdjustment,
-  onClearSlot,
   onMoveSlot,
   onDropPhotoToSlot,
 }) => {
@@ -203,9 +192,6 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
 
   const isPostcard =
     template?.layoutMode === "postcard" || (template?.strips?.length ?? 2) <= 1;
-  const isLandscape = Boolean(
-    template && template.canvasWidth > template.canvasHeight
-  );
 
   const viewWidth = template
     ? isPostcard
@@ -262,21 +248,10 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
     />
   );
 
-  const editingAdj =
-    editingCropIndex !== null && slots[editingCropIndex]
-      ? adjustments[editingCropIndex] ?? { offsetX: 0, offsetY: 0, zoom: 1, fit: "cover" }
-      : null;
-
   return (
     <div className="relative flex flex-col items-center gap-3 w-full">
       <div
-        className={`relative w-full overflow-hidden rounded-[6px] shadow-strip select-none transition-all duration-300 ease-studio ${
-          isLandscape
-            ? "max-w-[490px]"
-            : isPostcard
-            ? "max-w-[332px]"
-            : "max-w-[232px]"
-        }`}
+        className={`relative w-full overflow-hidden rounded-[6px] shadow-strip select-none transition-all duration-300 ease-studio `}
         style={{
           aspectRatio: `${viewWidth} / ${height}`,
           backgroundColor: matteBg,
@@ -319,7 +294,7 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
                 />
               ) : (
                 <div className="h-full w-full flex flex-col items-center justify-center text-[#8B8376]">
-                  <span className="text-[10px] font-semibold tracking-wider opacity-80">
+                  <span className="text-sm font-semibold tracking-wider opacity-80">
                     0{idx + 1}
                   </span>
                 </div>
@@ -354,10 +329,7 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
           className="pointer-events-none absolute flex flex-col items-center justify-center rounded-[2px] border border-dashed border-[#B5A078]/80 bg-white/85 text-[#5D5342]"
         >
           <IconQr className="w-[54%] h-[54%] opacity-75" />
-          <span className="text-[6px] font-semibold tracking-[0.12em] uppercase mt-[1px] opacity-70">
-            AUTO
-          </span>
-        </div>
+                  </div>
 
         {/* Interactive hit-zones floating above frame */}
         {photoSlots.map((rect, idx) => {
@@ -365,8 +337,6 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
           const isTargeted = activeSlotIndex === idx;
           const isCropping = editingCropIndex === idx;
           const isDragOver = dragOverIndex === idx;
-          const canMoveUp = idx > 0;
-          const canMoveDown = idx < photoSlots.length - 1;
 
           return (
             <div
@@ -388,7 +358,7 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
                 if (dragOverIndex === idx) setDragOverIndex(null);
               }}
               onDrop={(e) => handleDrop(e, idx)}
-              onClick={() => onSelectSlotTarget(idx)}
+              onClick={() => (photoId ? onEditCrop(isCropping ? null : idx) : onSelectSlotTarget(idx))}
               className={`group absolute cursor-pointer transition-all duration-200 ${
                 isDragOver
                   ? "ring-2 ring-inset ring-[#A68449] bg-[#A68449]/20"
@@ -398,11 +368,7 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
                   ? "animate-slot-pulse bg-[#A68449]/10"
                   : "hover:bg-black/[0.06]"
               }`}
-              title={
-                photoId
-                  ? `ช่องที่ ${idx + 1} — ลากสลับ หรือกดปุ่มปรับกรอบเพื่อไม่ให้คนโดนตัด`
-                  : `ช่องที่ ${idx + 1} — กดแล้วเลือกรูปด้านซ้าย หรือลากรูปมาวาง`
-              }
+              title={photoId ? `ช่องที่ ${idx + 1} แตะเพื่อจัดรูป` : `ช่องที่ ${idx + 1} แตะแล้วเลือกรูป`}
             >
               {!photoId && (
                 <div className="h-full w-full flex flex-col items-center justify-center gap-0.5 text-[#7C7366] transition-transform group-hover:scale-105">
@@ -418,194 +384,10 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
                 </div>
               )}
 
-              {photoId && (
-                <>
-                  <span className="absolute top-1.5 left-1.5 w-4 h-4 rounded-full bg-[#1A1917]/80 text-[#FAF8F4] text-[9px] font-semibold flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                    {idx + 1}
-                  </span>
-
-                  <div
-                    className="absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onEditCrop(isCropping ? null : idx)}
-                      className={`w-5 h-5 rounded-full flex items-center justify-center backdrop-blur-sm transition ${
-                        isCropping
-                          ? "bg-[#A68449] text-white"
-                          : "bg-[#1A1917]/80 hover:bg-[#1A1917] text-white"
-                      }`}
-                      title="ปรับพอดีกรอบ / ซูม / ตำแหน่ง"
-                    >
-                      <IconCrop className="w-2.5 h-2.5" />
-                    </button>
-                    {canMoveUp && (
-                      <button
-                        type="button"
-                        onClick={() => onMoveSlot(idx, idx - 1)}
-                        className="w-5 h-5 rounded-full bg-[#1A1917]/80 hover:bg-[#1A1917] text-white flex items-center justify-center backdrop-blur-sm transition"
-                        title="เลื่อนขึ้น"
-                      >
-                        <IconArrowUp className="w-2.5 h-2.5" />
-                      </button>
-                    )}
-                    {canMoveDown && (
-                      <button
-                        type="button"
-                        onClick={() => onMoveSlot(idx, idx + 1)}
-                        className="w-5 h-5 rounded-full bg-[#1A1917]/80 hover:bg-[#1A1917] text-white flex items-center justify-center backdrop-blur-sm transition"
-                        title="เลื่อนลง"
-                      >
-                        <IconArrowDown className="w-2.5 h-2.5" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onClearSlot(idx)}
-                      className="w-5 h-5 rounded-full bg-[#991B1B]/85 hover:bg-[#991B1B] text-white flex items-center justify-center backdrop-blur-sm transition"
-                      title="นำรูปออก"
-                    >
-                      <IconX className="w-2.5 h-2.5" />
-                    </button>
-                  </div>
-                </>
-              )}
             </div>
           );
         })}
       </div>
-
-      {/* Inline crop / fit / pan-zoom controls */}
-      {editingCropIndex !== null && editingAdj && (
-        <div className="w-full rounded-2xl border border-line bg-surface-subtle/80 p-3 space-y-2.5 animate-fade-up">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-semibold text-ink">
-              จัดภาพช่องที่ {editingCropIndex + 1}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeAdjustment(editingCropIndex, {
-                    offsetX: 0,
-                    offsetY: 0,
-                    zoom: 1,
-                    fit: "cover",
-                  })
-                }
-                className="text-ink-muted hover:text-ink underline"
-              >
-                รีเซ็ต
-              </button>
-              <button
-                type="button"
-                onClick={() => onEditCrop(null)}
-                className="text-accent font-semibold"
-              >
-                เสร็จ
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() =>
-                onChangeAdjustment(editingCropIndex, {
-                  ...editingAdj,
-                  fit: "cover",
-                })
-              }
-              className={`rounded-lg py-1.5 text-[11px] font-medium border transition ${
-                editingAdj.fit !== "contain"
-                  ? "border-accent bg-accent-soft text-accent"
-                  : "border-line bg-surface text-ink-muted hover:text-ink"
-              }`}
-            >
-              เติมเต็มกรอบ (Fill)
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onChangeAdjustment(editingCropIndex, {
-                  ...editingAdj,
-                  fit: "contain",
-                  offsetX: 0,
-                  offsetY: 0,
-                  zoom: 1,
-                })
-              }
-              className={`rounded-lg py-1.5 text-[11px] font-medium border transition ${
-                editingAdj.fit === "contain"
-                  ? "border-accent bg-accent-soft text-accent"
-                  : "border-line bg-surface text-ink-muted hover:text-ink"
-              }`}
-            >
-              เห็นครบทั้งรูป (Fit)
-            </button>
-          </div>
-
-          {editingAdj.fit !== "contain" && (
-            <>
-              <label className="flex items-center gap-2 text-[10px] text-ink-muted">
-                <span className="w-12 shrink-0">Zoom</span>
-                <input
-                  type="range"
-                  min="1"
-                  max="2.2"
-                  step="0.05"
-                  value={editingAdj.zoom}
-                  onChange={(e) =>
-                    onChangeAdjustment(editingCropIndex, {
-                      ...editingAdj,
-                      zoom: Number(e.target.value),
-                    })
-                  }
-                  className="flex-1 accent-[#A68449]"
-                />
-                <span className="w-8 text-right tabular-nums">{editingAdj.zoom.toFixed(1)}×</span>
-              </label>
-
-              <label className="flex items-center gap-2 text-[10px] text-ink-muted">
-                <span className="w-12 shrink-0">ซ้าย-ขวา</span>
-                <input
-                  type="range"
-                  min="-1"
-                  max="1"
-                  step="0.05"
-                  value={editingAdj.offsetX}
-                  onChange={(e) =>
-                    onChangeAdjustment(editingCropIndex, {
-                      ...editingAdj,
-                      offsetX: Number(e.target.value),
-                    })
-                  }
-                  className="flex-1 accent-[#A68449]"
-                />
-              </label>
-
-              <label className="flex items-center gap-2 text-[10px] text-ink-muted">
-                <span className="w-12 shrink-0">บน-ล่าง</span>
-                <input
-                  type="range"
-                  min="-1"
-                  max="1"
-                  step="0.05"
-                  value={editingAdj.offsetY}
-                  onChange={(e) =>
-                    onChangeAdjustment(editingCropIndex, {
-                      ...editingAdj,
-                      offsetY: Number(e.target.value),
-                    })
-                  }
-                  className="flex-1 accent-[#A68449]"
-                />
-              </label>
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 };

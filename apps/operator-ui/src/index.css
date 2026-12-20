@@ -2,222 +2,40 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Older settings screens use these names. The colours themselves live in guest-web/src/styles.css. */
 :root {
-  --bg: #F9F7F3;
-  --surface: #FFFFFF;
-  --surface-subtle: #F2EEE6;
-  --surface-elevated: #FFFFFF;
-  --border: #E8E2D7;
-  --border-strong: #D1C8B7;
-  --text: #171512;
-  --text-muted: #6A645B;
-  --text-subtle: #9A9286;
-  --accent: #9E7C44;
-  --accent-soft: #F4EFE4;
-  --ink-btn: #171512;
-  --ink-btn-hover: #2C2822;
-  --ink-btn-text: #FAF8F4;
-  --ambient-glow: radial-gradient(ellipse 80% 38% at 50% -10%, rgba(158, 124, 68, 0.08), transparent 70%);
-  --shadow-card: 0 1px 2px rgba(23, 21, 18, 0.03), 0 10px 30px rgba(23, 21, 18, 0.035);
-  --shadow-strip: 0 22px 48px rgba(23, 21, 18, 0.13), 0 4px 10px rgba(23, 21, 18, 0.05);
-  --shadow-modal: 0 36px 90px rgba(15, 13, 10, 0.22), 0 6px 20px rgba(15, 13, 10, 0.07);
-  color-scheme: light;
+  --surface: var(--bg);
+  --surface-subtle: var(--wall);
+  --surface-elevated: var(--bg);
+  --border: var(--line);
+  --border-strong: var(--mute);
+  --text: var(--ink);
+  --text-muted: var(--mute);
+  --text-subtle: var(--mute);
+  --accent: var(--acc);
+  --accent-soft: var(--wall);
+  --ink-btn: var(--ink);
+  --ink-btn-hover: var(--ink);
+  --ink-btn-text: var(--bg);
 }
 
-.dark {
-  --bg: #0B0A09;
-  --surface: #131210;
-  --surface-subtle: #1B1916;
-  --surface-elevated: #171613;
-  --border: #26231F;
-  --border-strong: #3C3730;
-  --text: #F6F2EA;
-  --text-muted: #A69F93;
-  --text-subtle: #746E64;
-  --accent: #CEAE72;
-  --accent-soft: #221D15;
-  --ink-btn: #F5F1E8;
-  --ink-btn-hover: #FFFFFF;
-  --ink-btn-text: #12110F;
-  --ambient-glow: radial-gradient(ellipse 80% 42% at 50% -12%, rgba(206, 174, 114, 0.09), transparent 70%);
-  --shadow-card: 0 1px 0 rgba(255, 248, 232, 0.035) inset, 0 14px 36px rgba(0, 0, 0, 0.32);
-  --shadow-strip: 0 24px 56px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.35);
-  --shadow-modal: 0 36px 100px rgba(0, 0, 0, 0.72), 0 6px 24px rgba(0, 0, 0, 0.42);
-  color-scheme: dark;
+.shadow-card { box-shadow: none; }
+.shadow-strip { box-shadow: 0 18px 40px #0003; }
+.shadow-modal { box-shadow: 0 30px 80px #0006; }
+.no-scrollbar { scrollbar-width: none; }
+
+/* A finger-sized area for every control in the settings windows. */
+button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), a.inline-flex { min-height: 44px; }
+button { min-width: 44px; }
+
+@keyframes appear {
+  from { opacity: 0; }
 }
-
-@layer base {
-  html {
-    background-color: var(--bg);
-    color: var(--text);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    transition: background-color 0.3s ease, color 0.3s ease;
-  }
-
-  body {
-    background-color: var(--bg);
-    background-image: var(--ambient-glow);
-    background-attachment: fixed;
-    color: var(--text);
-    overflow-x: hidden;
-  }
-
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  [tabindex]:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px rgba(158, 124, 68, 0.42);
-  }
-}
-
-.hairline-gold {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(158, 124, 68, 0.38) 50%,
-    transparent 100%
-  );
-}
-
-.dark .hairline-gold {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(206, 174, 114, 0.35) 50%,
-    transparent 100%
-  );
-}
-
-.monogram-seal {
-  box-shadow: 0 0 0 1px rgba(158, 124, 68, 0.22) inset, 0 4px 14px rgba(158, 124, 68, 0.08);
-}
-
-.dark .monogram-seal {
-  box-shadow: 0 0 0 1px rgba(206, 174, 114, 0.24) inset, 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-
-.shadow-card {
-  box-shadow: var(--shadow-card);
-}
-
-.shadow-strip {
-  box-shadow: var(--shadow-strip);
-}
-
-.shadow-modal {
-  box-shadow: var(--shadow-modal);
-}
-
-/* Subtle refined scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-subtle);
-}
-
-/* Motion primitives */
-@keyframes fadeSlideUp {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes modalEnter {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes backdropEnter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes badgePop {
-  0% {
-    transform: scale(0.55);
-    opacity: 0;
-  }
-  70% {
-    transform: scale(1.08);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
+.animate-modal-in, .animate-backdrop-in, .animate-fade-up { animation: appear 0.18s ease both; }
 @keyframes slotPulse {
-  0%, 100% {
-    box-shadow: inset 0 0 0 2px rgba(166, 132, 73, 0.55);
-  }
-  50% {
-    box-shadow: inset 0 0 0 2px rgba(166, 132, 73, 0.2);
-  }
+  50% { box-shadow: inset 0 0 0 2px var(--acc); }
 }
-
-.animate-fade-up {
-  animation: fadeSlideUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-modal-in {
-  animation: modalEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-backdrop-in {
-  animation: backdropEnter 0.2s ease both;
-}
-
-.animate-badge-pop {
-  animation: badgePop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-slot-pulse {
-  animation: slotPulse 1.8s ease-in-out infinite;
-}
-
-.ease-studio {
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
+.animate-slot-pulse { animation: slotPulse 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-up,
-  .animate-modal-in,
-  .animate-backdrop-in,
-  .animate-badge-pop,
-  .animate-slot-pulse {
-    animation: none !important;
-  }
-  * {
-    transition-duration: 0.01ms !important;
-  }
+  *, ::before, ::after { animation: none !important; transition-duration: 0.01ms !important; }
 }

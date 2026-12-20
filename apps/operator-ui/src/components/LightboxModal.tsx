@@ -65,7 +65,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex flex-col items-center justify-center p-4 sm:p-8 animate-backdrop-in"
+      className="fixed inset-0 z-50 bg-black/80 flex flex-col items-center justify-center p-4 sm:p-8 animate-backdrop-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -87,7 +87,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                 onClick={() => setShowFullRaw((v) => !v)}
                 className="underline hover:text-white transition"
               >
-                • {showFullRaw ? "ไฟล์ต้นฉบับเต็ม (สลับกลับพรีวิวไว)" : "พรีวิวไว 1600px (โหลดต้นฉบับ)"}
+                • {showFullRaw ? "ดูแบบเร็ว" : "โหลดไฟล์เต็ม"}
               </button>
             )}
             {photo.sharpness !== null && photo.sharpness !== undefined && (
@@ -98,7 +98,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             {(photo.qualityFlags ?? []).map((fl) => (
               <span
                 key={fl}
-                className="rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-200 px-2 py-0 text-[10px] font-medium"
+                className=" bg-amber-500/25 border border-amber-400/50 text-amber-200 px-2 py-0 text-sm font-medium"
               >
                 {FLAG_LABELS[fl] || fl}
               </span>
@@ -110,7 +110,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             <select
               value={photo.folder || ""}
               onChange={(e) => onChangeFolder(e.target.value)}
-              className="rounded-full bg-white/10 border border-white/20 text-white text-xs px-3 py-1.5 focus:outline-none"
+              className=" bg-white/10 border border-white/20 text-white text-xs px-3 py-1.5 focus:outline-none"
               title="ย้ายโซน/โฟลเดอร์ย่อย"
             >
               <option value="" className="text-black">
@@ -126,7 +126,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           <button
             type="button"
             onClick={onToggleHidden}
-            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/15 transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/15 transition"
           >
             {photo.hidden ? (
               <>
@@ -144,7 +144,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           <button
             type="button"
             onClick={onToggleSelect}
-            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold transition ${
               isSelected
                 ? "bg-[#CFAF72] text-[#141311] hover:bg-[#DEC28B]"
                 : "bg-white/15 hover:bg-white/25 text-white border border-white/20"
@@ -158,14 +158,14 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             ) : (
               <>
                 <IconPlus className="w-3.5 h-3.5" />
-                เลือกรูปนี้ลงเฟรม
+                ใช้รูปนี้
               </>
             )}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition"
+            className="w-9 h-9 bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition"
             aria-label="ปิดตัวอย่างภาพ"
           >
             <IconX className="w-4 h-4" />
@@ -181,7 +181,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           <button
             type="button"
             onClick={onPrev}
-            className="absolute left-2 sm:-left-14 z-10 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 text-white border border-white/15 flex items-center justify-center transition"
+            className="absolute left-2 sm:-left-14 z-10 w-10 h-10 bg-black/45 hover:bg-black/70 text-white border border-white/15 flex items-center justify-center transition"
             aria-label="รูปก่อนหน้า"
           >
             <IconChevronLeft className="w-5 h-5" />
@@ -199,7 +199,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
           <button
             type="button"
             onClick={onNext}
-            className="absolute right-2 sm:-right-14 z-10 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 text-white border border-white/15 flex items-center justify-center transition"
+            className="absolute right-2 sm:-right-14 z-10 w-10 h-10 bg-black/45 hover:bg-black/70 text-white border border-white/15 flex items-center justify-center transition"
             aria-label="รูปถัดไป"
           >
             <IconChevronRight className="w-5 h-5" />
@@ -207,7 +207,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         )}
       </div>
 
-      <div className="mt-3 text-[11px] text-white/50">
+      <div className="mt-3 text-sm text-white/50">
         ใช้ลูกศร ← → เพื่อเลื่อนดูภาพ • กด Esc เพื่อปิด
       </div>
     </div>
