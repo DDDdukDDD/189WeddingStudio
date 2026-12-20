@@ -200,7 +200,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-backdrop-in"
+      className="fixed inset-0 z-[60] bg-black/65 flex items-center justify-center p-3 sm:p-6 animate-backdrop-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -218,7 +218,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-surface-subtle hover:bg-line flex items-center justify-center text-ink-muted"
+            className="w-8 h-8 bg-surface-subtle hover:bg-line flex items-center justify-center text-ink-muted"
           >
             <IconX className="w-4 h-4" />
           </button>
@@ -279,7 +279,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
                       }}
                       className="pointer-events-none absolute border-2 border-sky-500 bg-sky-500/20 flex items-center justify-center text-sky-900 font-bold text-xs"
                     >
-                      <span className="bg-sky-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-[10px]">
+                      <span className="bg-sky-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-sm">
                         {i + 1}
                       </span>
                     </div>
@@ -305,7 +305,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
                     width: pct(qrSlot.width, imgW),
                     height: pct(qrSlot.height, imgH),
                   }}
-                  className="pointer-events-none absolute border-2 border-emerald-500 bg-emerald-500/20 flex items-center justify-center text-[9px] font-bold text-emerald-900"
+                  className="pointer-events-none absolute border-2 border-emerald-500 bg-emerald-500/20 flex items-center justify-center text-sm font-bold text-emerald-900"
                 >
                   QR
                 </div>
@@ -319,7 +319,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
                       width: pct(textArea.width, imgW),
                       height: pct(textArea.height, imgH),
                     }}
-                    className="pointer-events-none absolute border-2 border-amber-500 bg-amber-500/15 flex items-center justify-center text-[9px] font-bold text-amber-900"
+                    className="pointer-events-none absolute border-2 border-amber-500 bg-amber-500/15 flex items-center justify-center text-sm font-bold text-amber-900"
                   >
                     TEXT
                   </div>
@@ -374,7 +374,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-ink">รูปแบบการตัดพิมพ์</div>
+              <div className="text-sm font-semibold text-ink">รูปแบบการตัดพิมพ์</div>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
@@ -402,7 +402,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-ink">เครื่องมือลากวางบนกรอบ</div>
+              <div className="text-sm font-semibold text-ink">เครื่องมือลากวางบนกรอบ</div>
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
@@ -415,7 +415,7 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
                     key={k}
                     type="button"
                     onClick={() => setTool(k)}
-                    className={`rounded-xl py-2 text-[11px] font-semibold border transition ${
+                    className={`rounded-xl py-2 text-sm font-semibold border transition ${
                       tool === k ? activeCls : "border-line bg-surface text-ink-muted"
                     }`}
                   >
@@ -426,33 +426,33 @@ export const FrameBuilderModal: React.FC<FrameBuilderModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-ink">วางพิกัดเร็ว (Presets)</div>
+              <div className="text-sm font-semibold text-ink">วางพิกัดเร็ว (Presets)</div>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={() => applyPreset("strip3")}
-                  className="rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-[11px] text-ink"
+                  className="rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-sm text-ink"
                 >
                   3 รูปคู่ 2×6
                 </button>
                 <button
                   type="button"
                   onClick={() => applyPreset("strip4")}
-                  className="rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-[11px] text-ink"
+                  className="rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-sm text-ink"
                 >
                   4 รูปคู่ 2×6
                 </button>
                 <button
                   type="button"
                   onClick={() => applyPreset("post1")}
-                  className="rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-[11px] text-ink"
+                  className="rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-sm text-ink"
                 >
                   1 รูป 4×6 ตั้ง
                 </button>
                 <button
                   type="button"
                   onClick={() => applyPreset("land1")}
-                  className="rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-[11px] text-ink"
+                  className="rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-sm text-ink"
                 >
                   1 รูป 6×4 นอน
                 </button>

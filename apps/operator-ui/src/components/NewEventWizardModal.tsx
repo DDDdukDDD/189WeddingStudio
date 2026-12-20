@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import type { TemplateSummary } from "@backdrop/shared";
-import { IconCheck, IconSparkles, IconUpload, IconX } from "./Icons";
+import { IconCheck, IconUpload, IconX } from "./Icons";
 
 interface NewEventWizardModalProps {
   engineUrl: string;
@@ -64,6 +64,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
     setZoneInput("");
   };
 
+  const [error, setError] = useState("");
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || submitting) return;
@@ -84,6 +85,8 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
         coverFile,
       });
       onClose();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setSubmitting(false);
     }
@@ -92,7 +95,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 animate-backdrop-in"
+      className="fixed inset-0 z-[60] bg-black/55 flex items-end sm:items-center justify-center sm:p-4 animate-backdrop-in"
     >
       <form
         onSubmit={handleSubmit}
@@ -101,18 +104,14 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
       >
         <div className="shrink-0 px-6 py-4 border-b border-line flex items-center justify-between">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.26em] text-accent font-medium">
-              <IconSparkles className="w-3.5 h-3.5" />
-              30-Second Setup
-            </div>
             <h2 className="font-serif text-2xl sm:text-[26px] font-medium text-ink leading-tight mt-0.5">
-              สร้างงานใหม่ (New Event Wizard)
+              สร้างงาน
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-surface-subtle hover:bg-line text-ink-muted flex items-center justify-center"
+            className="w-8 h-8 bg-surface-subtle hover:bg-line text-ink-muted flex items-center justify-center"
             aria-label="ปิด"
           >
             <IconX className="w-4 h-4" />
@@ -123,7 +122,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
           {/* 1. Event Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <label className="sm:col-span-2 block">
-              <span className="text-[11px] font-medium text-ink-muted">ชื่องาน / คู่บ่าวสาว *</span>
+              <span className="text-sm font-medium text-ink-muted">ชื่องาน / คู่บ่าวสาว *</span>
               <input
                 type="text"
                 required
@@ -138,7 +137,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
               />
             </label>
             <label className="block">
-              <span className="text-[11px] font-medium text-ink-muted">วันที่จัดงาน</span>
+              <span className="text-sm font-medium text-ink-muted">วันที่จัดงาน</span>
               <input
                 type="text"
                 value={dateText}
@@ -147,7 +146,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
               />
             </label>
             <label className="block">
-              <span className="text-[11px] font-medium text-ink-muted">เครดิตสตูดิโอ</span>
+              <span className="text-sm font-medium text-ink-muted">เครดิตสตูดิโอ</span>
               <input
                 type="text"
                 value={studioCredit}
@@ -159,8 +158,8 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
 
           {/* 2. Frame Template */}
           <div>
-            <span className="text-[11px] font-medium text-ink-muted block mb-2">
-              กรอบเริ่มต้น (300 DPI)
+            <span className="text-sm font-medium text-ink-muted block mb-2">
+              กรอบเริ่มต้น 
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {templates.map((tpl) => {
@@ -183,7 +182,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
                         className="max-h-full max-w-full object-contain"
                       />
                     </div>
-                    <div className="text-[10.5px] font-medium text-ink truncate">{tpl.name}</div>
+                    <div className="text-sm font-medium text-ink truncate">{tpl.name}</div>
                     {selected && (
                       <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-accent text-white flex items-center justify-center">
                         <IconCheck className="w-2.5 h-2.5" />
@@ -197,8 +196,8 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
 
           {/* 3. Zones */}
           <div>
-            <span className="text-[11px] font-medium text-ink-muted block mb-2">
-              โซน / โฟลเดอร์ย่อยในงาน
+            <span className="text-sm font-medium text-ink-muted block mb-2">
+              ช่วงของงาน
             </span>
             <div className="flex flex-wrap gap-1.5 mb-2">
               {Array.from(new Set([...DEFAULT_ZONES, ...folders])).map((z) => {
@@ -208,7 +207,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
                     key={z}
                     type="button"
                     onClick={() => handleToggleZone(z)}
-                    className={`rounded-full border px-3 py-1 text-[11px] transition ${
+                    className={` border px-3 py-1 text-sm transition ${
                       on
                         ? "border-accent bg-accent-soft text-accent font-medium"
                         : "border-line bg-surface text-ink-muted"
@@ -231,7 +230,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
                     handleAddCustomZone();
                   }
                 }}
-                placeholder="เพิ่มโซนเอง เช่น VIP Lounge"
+                placeholder="เพิ่มช่วงเอง"
                 className="flex-1 rounded-xl border border-line bg-surface-subtle/50 px-3 py-1.5 text-xs"
               />
               <button
@@ -248,7 +247,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="space-y-2.5">
               <label className="block">
-                <span className="text-[11px] font-medium text-ink-muted">ชื่อบนกรอบสติ๊กเกอร์</span>
+                <span className="text-sm font-medium text-ink-muted">ชื่อบนการ์ด</span>
                 <input
                   type="text"
                   value={brandingTitle}
@@ -258,7 +257,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
                 />
               </label>
               <label className="block">
-                <span className="text-[11px] font-medium text-ink-muted">ข้อความท้ายกรอบ</span>
+                <span className="text-sm font-medium text-ink-muted">ข้อความขอบคุณ</span>
                 <input
                   type="text"
                   value={brandingFooter}
@@ -272,7 +271,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
                     key={hex}
                     type="button"
                     onClick={() => setThemeAccent(hex)}
-                    className={`w-6 h-6 rounded-full border-2 transition ${
+                    className={`w-11 h-11 border-2 transition ${
                       themeAccent === hex ? "border-ink scale-110" : "border-transparent"
                     }`}
                     style={{ backgroundColor: hex }}
@@ -282,14 +281,14 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
             </div>
 
             <div className="space-y-2">
-              <span className="text-[11px] font-medium text-ink-muted block">
-                รูปปกอัลบั้ม (Hero Cover — ไม่บังคับ)
+              <span className="text-sm font-medium text-ink-muted block">
+                รูปปกอัลบั้ม ใส่ทีหลังได้
               </span>
               <label className="block cursor-pointer overflow-hidden rounded-xl border border-dashed border-line-strong bg-surface-subtle/50 hover:border-accent transition aspect-[2/1] relative">
                 {coverPreview ? (
                   <img src={coverPreview} alt="" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="h-full flex flex-col items-center justify-center gap-1 text-ink-subtle text-[11px]">
+                  <div className="h-full flex flex-col items-center justify-center gap-1 text-ink-subtle text-sm">
                     <IconUpload className="w-4 h-4" />
                     <span>เลือกรูปแนวนอน 2:1</span>
                   </div>
@@ -310,7 +309,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
                   }}
                 />
               </label>
-              <div className="flex flex-wrap gap-3 pt-1 text-[11px] text-ink-muted">
+              <div className="flex flex-wrap gap-3 pt-1 text-sm text-ink-muted">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="checkbox"
@@ -327,7 +326,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
                     onChange={(e) => setWatermarkEnabled(e.target.checked)}
                     className="accent-[#9E7C44]"
                   />
-                  แถบเครดิตไฟล์ดิจิทัล
+                  ใส่เครดิตใต้รูปที่แขกโหลด
                 </label>
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input
@@ -336,13 +335,14 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
                     onChange={(e) => setPdpaEnabled(e.target.checked)}
                     className="accent-[#9E7C44]"
                   />
-                  แจ้งเตือน PDPA
+                  แจ้งเรื่องข้อมูลส่วนตัวบนหน้าแขก
                 </label>
               </div>
             </div>
           </div>
         </div>
 
+        {error && <p className="bad px-6 py-2" role="alert">{error}</p>}
         <div className="shrink-0 px-6 py-4 border-t border-line bg-surface-subtle/40 flex items-center justify-end gap-2.5">
           <button
             type="button"
@@ -356,7 +356,7 @@ export const NewEventWizardModal: React.FC<NewEventWizardModalProps> = ({
             disabled={!name.trim() || submitting}
             className="rounded-xl bg-btn-primary hover:bg-btn-primary-hover disabled:opacity-40 text-btn-primary-text px-5 py-2 text-xs font-semibold transition"
           >
-            {submitting ? "กำลังสร้างงาน..." : "สร้างและเริ่มงานทันที"}
+            {submitting ? "กำลังสร้าง" : "สร้างงาน"}
           </button>
         </div>
       </form>

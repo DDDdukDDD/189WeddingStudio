@@ -15,6 +15,8 @@
     "preflight": "node apps/local-engine/scripts/preflight-check.mjs",
     "start:engine": "node apps/local-engine/dist/server.js",
     "start:ui": "npm --workspace=apps/operator-ui run preview -- --host --port 5173 --strictPort",
-    "build": "npm --workspace=packages/shared run build && npm --workspace=apps/local-engine run build && npm --workspace=apps/operator-ui run build && npm --workspace=apps/guest-web run build"
+    "build": "npm --workspace=packages/shared run build && npm --workspace=apps/local-engine run build && npm --workspace=apps/operator-ui run build && npm --workspace=apps/guest-web run build",
+    "test": "node --import tsx --test apps/guest-web/tests/api.test.ts apps/guest-web/tests/tone.test.ts apps/guest-web/tests/live-list.test.ts apps/local-engine/tests/engine.test.ts",
+    "typecheck": "npm --workspace=apps/operator-ui run typecheck && npm --workspace=apps/guest-web run typecheck"
   }
 }

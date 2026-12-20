@@ -8,15 +8,7 @@ import type {
   TemplateConfig,
 } from "@backdrop/shared";
 import { BrandingSvgOverlay, buildCombinedCssFilter } from "./LiveStripPreview";
-import {
-  IconCrop,
-  IconLoader,
-  IconMinus,
-  IconPlus,
-  IconPrinter,
-  IconQr,
-  IconX,
-} from "./Icons";
+import { IconQr, IconX } from "./Icons";
 
 interface PrintPreviewModalProps {
   engineUrl: string;
@@ -30,20 +22,10 @@ interface PrintPreviewModalProps {
   copies: number;
   printImmediately: boolean;
   submitting: boolean;
-  onChangeFilter: (f: PhotoFilter) => void;
-  onChangeAllFit: (fit: "cover" | "contain") => void;
-  onChangeCopies: (c: number) => void;
   onEditCropAndClose: () => void;
   onConfirmPrint: () => void;
   onClose: () => void;
 }
-
-const FILTER_OPTIONS: Array<{ id: PhotoFilter; label: string }> = [
-  { id: "original", label: "Original" },
-  { id: "warm", label: "Warm" },
-  { id: "bw", label: "B&W" },
-  { id: "fade", label: "Fade" },
-];
 
 export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   engineUrl,
@@ -57,9 +39,6 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   copies,
   printImmediately,
   submitting,
-  onChangeFilter,
-  onChangeAllFit,
-  onChangeCopies,
   onEditCropAndClose,
   onConfirmPrint,
   onClose,
@@ -87,9 +66,6 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     ? `${engineUrl}/media/templates/${encodeURIComponent(template.id)}/frame`
     : `${engineUrl}/media/frame`;
 
-  const filledCount = slots.filter(Boolean).length;
-  const allContain =
-    filledCount > 0 && slots.every((s, i) => !s || adjustments[i]?.fit === "contain");
 
   const pctX = (val: number) => `${(val / viewWidth) * 100}%`;
   const pctY = (val: number) => `${(val / height) * 100}%`;
@@ -105,7 +81,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-backdrop-in"
+      className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4 sm:p-6 animate-backdrop-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -116,7 +92,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-surface-subtle/90 hover:bg-line text-ink-muted hover:text-ink flex items-center justify-center transition"
+          className="absolute top-4 right-4 z-10 w-9 h-9 bg-surface-subtle/90 hover:bg-line text-ink-muted hover:text-ink flex items-center justify-center transition"
           aria-label="ปิดหน้าต่างพรีวิว"
         >
           <IconX className="w-4 h-4" />
@@ -217,170 +193,31 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 className="pointer-events-none absolute flex flex-col items-center justify-center rounded-[2px] border border-dashed border-[#B5A078]/80 bg-white/90 text-[#5D5342]"
               >
                 <IconQr className="w-[54%] h-[54%] opacity-75" />
-                <span className="text-[7px] font-semibold tracking-[0.12em] uppercase opacity-75">
-                  AUTO QR
-                </span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Right: Quick inspection & live tweak controls */}
-        <div
-          className={`p-6 sm:p-7 flex flex-col justify-between gap-5 overflow-y-auto ${
-            isLandscape ? "md:col-span-4" : "md:col-span-6"
-          }`}
-        >
-          <div className="space-y-5">
-            <div>
-              <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">
-                Pre-Print Check
-              </span>
-              <h3 className="font-sans text-xl sm:text-2xl font-semibold text-ink mt-1">
-                พรีวิวก่อนพิมพ์
-              </h3>
-              <p className="text-xs text-ink-muted mt-1 leading-relaxed">
-                {template?.name} •{" "}
-                {isLandscape
-                  ? "6×4 นิ้ว แนวนอน"
-                  : isPostcard
-                  ? "4×6 นิ้ว"
-                  : "4×6 นิ้ว (2 แถบ 2×6)"}{" "}
-                @ 300 DPI
-                <br />
-                ยังไม่สร้างคิวพิมพ์และยังไม่นับกระดาษจนกว่าจะกดยืนยัน
-              </p>
-            </div>
-
-            {/* Framing toggle */}
-            <div className="space-y-2">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">
-                การจัดวางภาพ
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onChangeAllFit("cover")}
-                  className={`rounded-xl py-2 text-xs font-semibold border transition ${
-                    !allContain
-                      ? "border-accent bg-accent-soft text-accent"
-                      : "border-line bg-surface text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  เต็มกรอบ (Fill)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeAllFit("contain")}
-                  className={`rounded-xl py-2 text-xs font-semibold border transition ${
-                    allContain
-                      ? "border-accent bg-accent-soft text-accent"
-                      : "border-line bg-surface text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  เห็นครบทั้งรูป (Fit)
-                </button>
-              </div>
-            </div>
-
-            {/* Filter toggle */}
-            <div className="space-y-2">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-subtle">
-                โทนสีภาพ
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {FILTER_OPTIONS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => onChangeFilter(f.id)}
-                    className={`rounded-xl py-2 text-xs font-semibold border transition ${
-                      filter === f.id
-                        ? "border-accent bg-accent-soft text-accent"
-                        : "border-line bg-surface text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Copies stepper */}
-            <div className="flex items-center justify-between pt-2 border-t border-line">
-              <div>
-                <div className="text-xs font-medium text-ink">จำนวนแผ่น</div>
-                <div className="text-[11px] text-ink-subtle tabular-nums">
-                  {isPostcard
-                    ? `โปสต์การ์ด ${copies} ใบ`
-                    : `สติ๊กเกอร์ ${copies * 2} แถบ`}
-                </div>
-              </div>
-              <div className="inline-flex items-center rounded-full border border-line bg-surface-subtle p-0.5">
-                <button
-                  type="button"
-                  onClick={() => onChangeCopies(Math.max(1, copies - 1))}
-                  disabled={copies <= 1}
-                  className="w-7 h-7 rounded-full hover:bg-surface disabled:opacity-35 flex items-center justify-center text-ink transition"
-                >
-                  <IconMinus className="w-3.5 h-3.5" />
-                </button>
-                <span className="w-8 text-center text-sm font-semibold tabular-nums text-ink">
-                  {copies}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onChangeCopies(Math.min(10, copies + 1))}
-                  disabled={copies >= 10}
-                  className="w-7 h-7 rounded-full hover:bg-surface disabled:opacity-35 flex items-center justify-center text-ink transition"
-                >
-                  <IconPlus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Fine-tune crop shortcut */}
-            <button
-              type="button"
-              onClick={onEditCropAndClose}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-subtle/60 hover:bg-surface-subtle py-2 px-3 text-xs font-medium text-ink transition"
-            >
-              <IconCrop className="w-3.5 h-3.5" />
-              กลับไปเลื่อนตำแหน่ง / ซูมรายช่อง
+        <div className={`page p-6 sm:p-7 flex flex-col justify-center gap-4 ${isLandscape ? "md:col-span-4" : "md:col-span-6"}`}>
+          <h2>ดูก่อนพิมพ์</h2>
+          <p className="mute">
+            {template?.name}
+            {printImmediately ? ` · ${copies} แผ่น` : " · สร้าง QR อย่างเดียว"}
+          </p>
+          <button
+            type="button"
+            className="go"
+            disabled={submitting || slots.every((s) => !s)}
+            onClick={onConfirmPrint}
+          >
+            {submitting ? "กำลังสร้าง" : printImmediately ? "สร้าง QR และพิมพ์" : "สร้าง QR"}
+          </button>
+          <div className="links">
+            <button type="button" className="txt" onClick={onEditCropAndClose}>
+              เลื่อนและซูมรูป
             </button>
-          </div>
-
-          {/* Primary confirmation actions */}
-          <div className="space-y-2 pt-3 border-t border-line">
-            <button
-              type="button"
-              disabled={submitting || filledCount === 0}
-              onClick={onConfirmPrint}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-btn-primary hover:bg-btn-primary-hover disabled:opacity-40 py-3.5 px-4 text-sm font-semibold text-btn-primary-text shadow-sm transition active:scale-[0.985]"
-            >
-              {submitting ? (
-                <>
-                  <IconLoader className="w-4 h-4 animate-spin" />
-                  กำลังสร้างไฟล์ &amp; ส่งพิมพ์...
-                </>
-              ) : printImmediately ? (
-                <>
-                  <IconPrinter className="w-4 h-4" />
-                  ยืนยัน &amp; พิมพ์เลย
-                </>
-              ) : (
-                <>
-                  <IconQr className="w-4 h-4" />
-                  ยืนยัน &amp; สร้างไฟล์ QR
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full py-2.5 rounded-xl text-xs font-medium text-ink-muted hover:text-ink transition"
-            >
-              ยกเลิกกลับไปแก้ไข
+            <button type="button" className="txt" onClick={onClose}>
+              กลับไปแก้
             </button>
           </div>
         </div>

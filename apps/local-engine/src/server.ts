@@ -35,6 +35,7 @@ import {
   getEventById,
   getEventDhashes,
   getEventMediaFilename,
+  getEventTitle,
   getPrintFilePath,
   getPrintJobById,
   getPrintJobByUuid,
@@ -75,10 +76,13 @@ import { getCloudBridgeStatus, relayPhotoToCloudBridge, startCloudBridge } from 
 import { configureFtpServer, getFtpStatus } from "./ftp-server.js";
 import { deleteLutById, listLuts, saveLutFile } from "./lut.js";
 import { buildZipBuffer } from "./zip.js";
+import { isExpired, renderAlbum, renderMessage, renderPhoto } from "./guest-pages.js";
+import { isTrustedOrigin, originOf } from "./origin.js";
 import {
   attemptLogin,
   buildAuthStatus,
   extractBearerToken,
+  extractRequestMeta,
   getAuthRoleFromReq,
   initAuth,
   requireRole,
@@ -95,17 +99,24 @@ sharp.concurrency(2);
 sharp.cache({ memory: 64, files: 10, items: 50 });
 
 const app = express();
-app.use(
-  cors({
-    origin: true,
-    allowedHeaders: ["Content-Type", "Authorization"],
-  })
-);
+// Other devices prove themselves with a token, so any page may ask on their behalf. This laptop is
+// trusted by address alone, so requests from it must come from the studio's own pages.
+function isRequestAllowed(req: http.IncomingMessage): boolean {
+  const { isLocalHost } = extractRequestMeta(req.headers, req.socket.remoteAddress);
+  return !isLocalHost || isTrustedOrigin(originOf(req.headers));
+}
+
+app.use((req, res, next) => {
+  if (!isRequestAllowed(req)) return res.status(403).json({ error: "Origin not allowed" });
+  next();
+});
+app.use(cors({ origin: true, allowedHeaders: ["Content-Type", "Authorization"] }));
 app.use(express.json({ limit: "30mb" }));
 
 const server = http.createServer(app);
 const io = new SocketIOServer(server, {
   cors: { origin: "*" },
+  allowRequest: (req, done) => done(null, isRequestAllowed(req)),
 });
 
 io.use((socket, next) => {
@@ -126,14 +137,6 @@ io.use((socket, next) => {
 });
 
 const lanIp = getLanIp();
-
-function escapeHtml(s: string): string {
-  return String(s || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function getActiveTemplate() {
   const settings = getStudioSettings();
@@ -765,7 +768,7 @@ app.get("/api/printers", requireRole(["operator"]), async (_req, res) => {
 app.post("/api/printers/test", requireRole(["operator"]), async (_req, res) => {
   try {
     const { template } = getActiveTemplate();
-    const albumUrl = `http://${lanIp}:${config.port}/album`;
+    const albumUrl = `http://${lanIp}:${config.port}/album/${getActiveEvent().id}`;
     const result = await runCalibrationTestPrint({
       widthPx: template.canvasWidth,
       heightPx: template.canvasHeight,
@@ -1174,7 +1177,7 @@ app.get("/api/album/download.zip", (req, res) => {
   const eventId =
     typeof req.query.eventId === "string" ? req.query.eventId : getActiveEvent().id;
   const event = getEventById(eventId) || getActiveEvent();
-  const jobs = listPrintJobs(500, eventId);
+  const jobs = isExpired(event) ? [] : listPrintJobs(5000, event.id);
   const entries: Array<{ name: string; data: Buffer }> = [];
 
   for (const job of jobs) {
@@ -1205,330 +1208,31 @@ app.get("/api/album/download.zip", (req, res) => {
 });
 
 // ==================== BRANDED OFFLINE ALBUM (/album) ====================
-app.get("/album", (_req, res) => {
-  const activeEvent = getActiveEvent();
-  const jobs = listPrintJobs(500, activeEvent.id);
-  const settings = getStudioSettings();
-  const title =
-    settings.branding.showCustomText && settings.branding.title
-      ? settings.branding.title
-      : activeEvent.name;
-  const accent = /^#[0-9a-fA-F]{6}$/.test(activeEvent.themeAccent)
-    ? activeEvent.themeAccent
-    : "#9E7C44";
-  const expired =
-    Boolean(activeEvent.expiresAt) &&
-    new Date(activeEvent.expiresAt!).getTime() < Date.now();
-
-  const usedFolders = Array.from(
-    new Set([
-      ...activeEvent.folders,
-      ...jobs.map((j) => j.folder || "").filter(Boolean),
-    ])
-  );
-  const folderBarHtml =
-    usedFolders.length > 0 && !expired
-      ? `<div class="zones">
-          <button class="zone active" data-zone="">ทั้งหมด (${jobs.length})</button>
-          ${usedFolders
-            .map((f) => {
-              const cnt = jobs.filter((j) => (j.folder || "") === f).length;
-              return `<button class="zone" data-zone="${escapeHtml(f)}">${escapeHtml(f)} (${cnt})</button>`;
-            })
-            .join("")}
-        </div>`
-      : "";
-
-  const cardsHtml = expired
-    ? `<div class="empty">อัลบั้มนี้หมดอายุการเข้าถึงแล้ว กรุณาติดต่อทีมช่างภาพ</div>`
-    : jobs.length === 0
-    ? `<div class="empty">ยังไม่มีภาพในอัลบั้มคืนนี้ — กลับมาเช็กใหม่อีกครั้งหลังเริ่มถ่ายภาพ</div>`
-    : jobs
-        .map(
-          (j) =>
-            `<a class="card" href="/p/${j.uuid}" data-folder="${escapeHtml(j.folder || "")}">
-              <img src="${j.stripFileUrl}" alt="#${j.uuid}" loading="lazy" />
-              <span>#${j.uuid.slice(0, 8)}${j.folder ? " • " + escapeHtml(j.folder) : ""}</span>
-            </a>`
-        )
-        .join("");
-
-  const logoHtml = activeEvent.logoUrl
-    ? `<img class="logo-img" src="${escapeHtml(activeEvent.logoUrl)}" alt="${escapeHtml(activeEvent.studioCredit || "Logo")}" />`
-    : `<div class="seal">189</div>`;
-
-  const hasCover = Boolean(activeEvent.coverUrl);
-
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.send(`<!doctype html>
-<html lang="th">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>${escapeHtml(title)} — 189 Wedding Studio</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&display=swap" rel="stylesheet" />
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: "IBM Plex Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
-      background:
-        radial-gradient(ellipse 90% 42% at 50% -8%, rgba(158, 124, 68, 0.09), transparent 70%),
-        #F9F7F3;
-      color: #171512;
-      padding: ${hasCover ? "0 0 56px" : "36px 16px 56px"};
-      -webkit-font-smoothing: antialiased;
-    }
-    .hero {
-      position: relative; max-width: 1120px; margin: 0 auto 30px; min-height: 290px;
-      border-radius: 0 0 28px 28px; overflow: hidden; display: flex; align-items: center; justify-content: center;
-      background: #1A1815; box-shadow: 0 20px 50px rgba(23,21,18,0.16);
-    }
-    .hero-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.72; }
-    .hero-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(16,14,11,0.45) 0%, rgba(16,14,11,0.72) 100%); }
-    .hero header { position: relative; z-index: 2; padding: 48px 20px; color: #FAF8F4; margin: 0; }
-    .hero .brand { color: #E5C98E; }
-    .hero .brand::before, .hero .brand::after { background: #E5C98E; }
-    .hero p.sub { color: rgba(250,248,244,0.82); }
-    .hero .credit { background: rgba(23,21,18,0.55); color: #FAF8F4; border-color: rgba(255,255,255,0.22); }
-    .hero .zip-btn { background: #FAF8F4; color: #171512; }
-    .hero .zip-btn:hover { background: #FFFFFF; }
-    .hero .seal { background: rgba(23,21,18,0.55); border-color: rgba(229,201,142,0.6); color: #E5C98E; }
-    header { max-width: 1120px; margin: 0 auto 26px; text-align: center; padding: 0 16px; }
-    .logo-img { max-height: 48px; max-width: 180px; margin: 0 auto 12px; display: block; object-fit: contain; }
-    .seal {
-      width: 42px; height: 42px; margin: 0 auto 12px; border-radius: 12px;
-      border: 1px solid rgba(158,124,68,0.45); background: #FBF8F2;
-      color: ${accent}; display: flex; align-items: center; justify-content: center;
-      font-family: "Cormorant Garamond", Georgia, serif; font-size: 18px; font-weight: 600;
-    }
-    .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: ${accent}; font-weight: 500; }
-    .brand::before, .brand::after { content: ""; width: 20px; height: 1px; background: ${accent}; opacity: 0.45; }
-    h1 { font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 40px; margin: 10px 0 4px; letter-spacing: 0.01em; }
-    p.sub { margin: 0; font-size: 13px; font-weight: 300; color: #6A645B; }
-    .credit { margin-top: 10px; display: inline-block; font-size: 10.5px; letter-spacing: 0.08em; color: #6A645B; border: 1px solid #E8E2D7; background: #FFFFFF; padding: 5px 14px; border-radius: 999px; }
-    .zip-btn { margin-top: 16px; display: inline-flex; align-items: center; gap: 6px; background: #171512; color: #FAF8F4; text-decoration: none; font-size: 12.5px; font-weight: 500; letter-spacing: 0.02em; padding: 11px 22px; border-radius: 12px; transition: background 0.2s ease, box-shadow 0.2s ease; }
-    .zip-btn:hover { background: #2C2822; box-shadow: 0 10px 24px rgba(23,21,18,0.12); }
-    .zones { max-width: 1120px; margin: 0 auto 22px; padding: 0 16px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-    .zone { border: 1px solid #E4DDD0; background: #FFFFFF; color: #6A645B; font-family: inherit; font-size: 12px; font-weight: 500; padding: 7px 14px; border-radius: 999px; cursor: pointer; transition: all 0.18s ease; }
-    .zone.active { background: #171512; color: #FAF8F4; border-color: #171512; }
-    .grid {
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 0 16px;
-      columns: 2;
-      column-gap: 16px;
-    }
-    @media (min-width: 640px) { .grid { columns: 3; } }
-    @media (min-width: 900px) { .grid { columns: 4; } }
-    @media (min-width: 1100px) { .grid { columns: 5; } }
-    .card {
-      break-inside: avoid;
-      page-break-inside: avoid;
-      margin-bottom: 16px;
-      text-decoration: none;
-      color: inherit;
-      background: #FFFFFF;
-      border: 1px solid #E8E2D7;
-      border-radius: 14px;
-      padding: 11px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      box-shadow: 0 8px 24px rgba(23,21,18,0.035);
-      transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
-    }
-    .card:hover { transform: translateY(-3px); box-shadow: 0 16px 32px rgba(23,21,18,0.08); border-color: ${accent}; }
-    .card img { width: 100%; height: auto; border-radius: 3px; display: block; background: #FAF7F2; }
-    .card span { font-size: 10.5px; font-family: ui-monospace, monospace; color: #8D8578; text-align: center; }
-    .empty { max-width: 480px; margin: 60px auto; padding: 40px 24px; text-align: center; background: #FFFFFF; border: 1px dashed #D1C8B7; border-radius: 20px; color: #6A645B; font-size: 14px; font-weight: 300; }
-    footer { text-align: center; margin-top: 48px; font-size: 10px; letter-spacing: 0.24em; text-transform: uppercase; color: #9A9286; }
-  </style>
-</head>
-<body>
-  ${hasCover ? `<div class="hero"><img class="hero-bg" src="${escapeHtml(activeEvent.coverUrl!)}" alt="" /><div class="hero-scrim"></div>` : ""}
-  <header>
-    ${logoHtml}
-    <div class="brand">Event Photo Album</div>
-    <h1>${escapeHtml(title)}</h1>
-    <p class="sub">${activeEvent.dateText ? escapeHtml(activeEvent.dateText) + " • " : ""}ทั้งหมด ${jobs.length} ภาพ (แตะเพื่อดูขนาดเต็ม &amp; โหลดรูปเดี่ยว)</p>
-    ${activeEvent.studioCredit ? `<div class="credit">Captured by ${escapeHtml(activeEvent.studioCredit)}</div>` : ""}
-    ${jobs.length > 0 && !expired ? `<div><a class="zip-btn" href="/api/album/download.zip?eventId=${activeEvent.id}">ดาวน์โหลดทั้งหมด (.zip)</a></div>` : ""}
-  </header>
-  ${hasCover ? `</div>` : ""}
-  ${folderBarHtml}
-  <main class="grid">${cardsHtml}</main>
-  <footer>${activeEvent.expiresAt ? `Expires ${escapeHtml(activeEvent.expiresAt.slice(0, 10))} • ` : ""}189 Wedding Studio</footer>
-  <script>
-    const buttons = document.querySelectorAll('.zone');
-    const cards = document.querySelectorAll('.card[data-folder]');
-    buttons.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const z = btn.getAttribute('data-zone') || '';
-        buttons.forEach(b => b.classList.toggle('active', b === btn));
-        cards.forEach(c => {
-          c.style.display = (!z || (c.getAttribute('data-folder') || '') === z) ? 'block' : 'none';
-        });
-      });
-    });
-  </script>
-</body>
-</html>`);
+// Without an id this is tonight's album, which is what people at the venue expect.
+app.get(["/album", "/album/:eventId"], (req, res) => {
+  const eventId = (req.params as { eventId?: string }).eventId;
+  const event = eventId ? getEventById(eventId) : getActiveEvent();
+  if (!event) {
+    return res.status(404).send(renderMessage("ไม่พบอัลบั้มนี้", "กรุณาสแกน QR จากการ์ดอีกครั้ง"));
+  }
+  if (isExpired(event)) {
+    return res.status(410).send(renderMessage("อัลบั้มนี้ปิดแล้ว", "ครบกำหนดเก็บรูป กรุณาติดต่อทีมช่างภาพ"));
+  }
+  res.send(renderAlbum(event, getEventTitle(event), listPrintJobs(5000, event.id)));
 });
 
 // ==================== BRANDED GUEST DOWNLOAD PAGE (/p/:uuid) ====================
 app.get("/p/:uuid", (req, res) => {
   const job = getPrintJobByUuid(req.params.uuid);
   if (!job) {
-    return res.status(404).setHeader("Content-Type", "text/html; charset=utf-8").send(`<!doctype html>
-<html lang="th"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ไม่พบรูปภาพ</title>
-<style>body{margin:0;min-height:100vh;font-family:system-ui,sans-serif;background:#F6F4EF;color:#1A1917;display:flex;align-items:center;justify-content:center;padding:24px;}
-.card{max-width:380px;width:100%;background:#FFF;border:1px solid #E4DFD5;border-radius:28px;padding:32px 24px;text-align:center;}</style>
-</head><body><div class="card"><h2>ไม่พบรูปภาพนี้</h2><p style="color:#6E6A63;font-size:14px;">กรุณาสแกน QR Code จากแผ่นสติ๊กเกอร์หรือหน้าจอจุดแชร์ภาพอีกครั้ง</p></div></body></html>`);
+    return res.status(404).send(renderMessage("ไม่พบรูปนี้", "กรุณาสแกน QR จากการ์ดอีกครั้ง"));
   }
-
-  incrementJobMetric(req.params.uuid, "scan");
   const event = getEventById(job.eventId || "default-event") || getActiveEvent();
-  const settings = getStudioSettings();
-  const accent = /^#[0-9a-fA-F]{6}$/.test(event.themeAccent) ? event.themeAccent : "#9E7C44";
-  const displayTitle =
-    settings.branding.showCustomText && settings.branding.title
-      ? settings.branding.title
-      : event.name;
-  const lineShareUrl = `https://line.me/R/msg/text/?${encodeURIComponent(
-    `${displayTitle} — ภาพที่ระลึกของคุณ: ${job.guestUrl}`
-  )}`;
-
-  const soloPhotos = getRawPhotosByIds(job.photoIds);
-  const soloHtml =
-    soloPhotos.length > 0
-      ? `<section class="solo-section">
-          <h3>รูปเดี่ยวความคมชัดสูงในชุดนี้ (${soloPhotos.length})</h3>
-          <div class="solo-grid">
-            ${soloPhotos
-              .map(
-                (p, idx) =>
-                  `<a class="solo-card" href="/media/raw/${p.id}?download=1">
-                    <img src="${p.thumbUrl}" alt="Shot ${idx + 1}" />
-                    <span>โหลดรูปที่ ${idx + 1}</span>
-                  </a>`
-              )
-              .join("")}
-          </div>
-        </section>`
-      : "";
-
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.send(`<!doctype html>
-<html lang="th">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>${escapeHtml(displayTitle)} — 189 Wedding Studio</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@300;400;500;600&display=swap" rel="stylesheet" />
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: "IBM Plex Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
-      background:
-        radial-gradient(ellipse 90% 45% at 50% -8%, rgba(158, 124, 68, 0.09), transparent 70%),
-        linear-gradient(180deg, #FCFAF6 0%, #F7F3EC 55%, #EFE9DE 100%);
-      color: #171512;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 30px 16px 52px;
-      -webkit-font-smoothing: antialiased;
-    }
-    .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: ${accent}; margin-bottom: 6px; font-weight: 500; }
-    .brand::before, .brand::after { content: ""; width: 20px; height: 1px; background: ${accent}; opacity: 0.5; }
-    h1 { margin: 0 0 4px; font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif; font-weight: 400; font-size: 32px; letter-spacing: 0.01em; text-align: center; }
-    .subtitle { margin: 0 0 22px; font-size: 12.5px; font-weight: 300; color: #6A645B; text-align: center; }
-    .sheet { max-width: 420px; width: 100%; background: #FFFFFF; border: 1px solid #E8E2D7; border-radius: 20px; padding: 20px 20px 22px; box-shadow: 0 28px 70px rgba(23,21,18,0.07); }
-    .strip-wrap { background: #F7F4EE; border-radius: 14px; padding: 14px; margin-bottom: 18px; display: flex; justify-content: center; border: 1px solid #ECE6DC; }
-    .strip-wrap img { width: 100%; max-width: 300px; height: auto; display: block; border-radius: 4px; box-shadow: 0 16px 36px rgba(23,21,18,0.14); cursor: zoom-in; }
-    .line-note, .pdpa-box { background: #F8F3E8; border: 1px solid #E7D9BD; color: #6C5326; font-size: 12px; line-height: 1.5; padding: 10px 12px; border-radius: 12px; margin-bottom: 12px; text-align: center; }
-    .line-note { display: none; }
-    .btn { display: flex; align-items: center; justify-content: center; gap: 8px; background: #171512; color: #FAF8F4; font-weight: 500; letter-spacing: 0.02em; text-decoration: none; padding: 14px 18px; border-radius: 12px; font-size: 14.5px; border: none; width: 100%; cursor: pointer; }
-    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-    .btn-sub { display: flex; align-items: center; justify-content: center; gap: 7px; text-decoration: none; padding: 11px 12px; border-radius: 12px; font-size: 13px; font-weight: 500; border: 1px solid #DFD7C8; background: #FAF8F4; color: #171512; }
-    .dot-line { width: 8px; height: 8px; border-radius: 999px; background: #06C755; display: inline-block; }
-    .solo-section { max-width: 420px; width: 100%; margin-top: 18px; background: #FFFFFF; border: 1px solid #E8E2D7; border-radius: 20px; padding: 18px; box-shadow: 0 18px 40px rgba(23,21,18,0.04); }
-    .solo-section h3 { margin: 0 0 12px; font-size: 12.5px; font-weight: 500; color: #171512; text-align: center; }
-    .solo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; }
-    .solo-card { text-decoration: none; color: #171512; background: #F7F4EE; border: 1px solid #ECE6DC; border-radius: 10px; padding: 6px; text-align: center; }
-    .solo-card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 6px; display: block; margin-bottom: 5px; }
-    .solo-card span { font-size: 11px; font-weight: 500; color: ${accent}; }
-    .meta { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-top: 12px; border-top: 1px solid #ECE6DC; font-size: 11px; color: #8D8578; }
-    .mono { font-family: ui-monospace, monospace; }
-    .hint { font-size: 12px; font-weight: 300; color: #8D8578; margin: 14px 0 0; text-align: center; line-height: 1.55; }
-    .zoom { display: none; position: fixed; inset: 0; background: rgba(15,13,10,0.92); backdrop-filter: blur(8px); align-items: center; justify-content: center; padding: 20px; z-index: 50; cursor: zoom-out; }
-    .zoom.open { display: flex; }
-    .zoom img { max-height: 92vh; max-width: 92vw; border-radius: 6px; }
-    .pdpa-btn { margin-top: 8px; background: #171512; color: #FFF; border: none; border-radius: 999px; padding: 6px 14px; font-size: 11px; font-weight: 500; cursor: pointer; }
-  </style>
-</head>
-<body>
-  ${event.logoUrl ? `<img src="${escapeHtml(event.logoUrl)}" alt="${escapeHtml(event.studioCredit || "Logo")}" style="max-height:42px;max-width:160px;object-fit:contain;margin-bottom:8px;" />` : ""}
-  <div class="brand">${escapeHtml(event.studioCredit || "189 Wedding Studio")}</div>
-  <h1>${escapeHtml(displayTitle)}</h1>
-  <p class="subtitle">ภาพที่ระลึกของคุณพร้อมสำหรับบันทึกแล้ว</p>
-
-  <main class="sheet">
-    ${
-      event.pdpaEnabled
-        ? `<div id="pdpaBox" class="pdpa-box">ภาพนี้จัดเก็บเพื่อการดาวน์โหลดส่วนตัวในงานเท่านั้น ตามนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)<br/><button class="pdpa-btn" id="pdpaOk">รับทราบ</button></div>`
-        : ""
-    }
-    <div id="lineNote" class="line-note">เปิดผ่าน LINE อยู่ — กดปุ่มด้านล่าง หรือแตะค้างที่รูปแล้วเลือก “บันทึกรูปภาพ”</div>
-    <div class="strip-wrap">
-      <img id="stripImg" src="${job.stripFileUrl}" alt="Photo Strip" />
-    </div>
-    <a class="btn" href="/api/jobs/${job.uuid}/download">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      บันทึกรูปสติ๊กเกอร์ลงเครื่อง
-    </a>
-    <div class="btn-row">
-      <a class="btn-sub" href="${lineShareUrl}"><span class="dot-line"></span>แชร์เข้า LINE</a>
-      <a class="btn-sub" href="/album">ดูอัลบั้มทั้งงาน</a>
-    </div>
-    <div class="meta">
-      <span>${escapeHtml(event.dateText || "Local Wi-Fi")}</span>
-      <span class="mono">#${job.uuid}</span>
-    </div>
-  </main>
-
-  ${soloHtml}
-
-  <p class="hint">แตะที่รูปสติ๊กเกอร์เพื่อขยายเต็มหน้าจอ<br/>หากกดปุ่มไม่บันทึก ให้แตะค้างที่รูปแล้วเลือก “บันทึกรูปภาพ”</p>
-
-  <div id="zoomModal" class="zoom"><img src="${job.stripFileUrl}" alt="Fullscreen" /></div>
-  <script>
-    if (/Line\\//i.test(navigator.userAgent)) {
-      document.getElementById("lineNote").style.display = "block";
-    }
-    const img = document.getElementById("stripImg");
-    const modal = document.getElementById("zoomModal");
-    img.addEventListener("click", () => modal.classList.add("open"));
-    modal.addEventListener("click", () => modal.classList.remove("open"));
-    const pdpaOk = document.getElementById("pdpaOk");
-    const pdpaBox = document.getElementById("pdpaBox");
-    if (pdpaBox && localStorage.getItem("pdpa_ok_${event.id}") === "1") pdpaBox.style.display = "none";
-    if (pdpaOk) pdpaOk.addEventListener("click", () => {
-      localStorage.setItem("pdpa_ok_${event.id}", "1");
-      pdpaBox.style.display = "none";
-    });
-  </script>
-</body>
-</html>`);
+  if (isExpired(event)) {
+    return res.status(410).send(renderMessage("รูปนี้ปิดแล้ว", "ครบกำหนดเก็บรูป กรุณาติดต่อทีมช่างภาพ"));
+  }
+  incrementJobMetric(req.params.uuid, "scan");
+  res.send(renderPhoto(event, getEventTitle(event), job, getRawPhotosByIds(job.photoIds)));
 });
 
 server.listen(config.port, "0.0.0.0", () => {

@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { v4 as uuidv4 } from "uuid";
@@ -122,6 +123,7 @@ export function initDb(): Database.Database {
   db.prepare(`UPDATE raw_photos SET event_id = 'default-event' WHERE event_id IS NULL`).run();
   db.prepare(`UPDATE print_jobs SET event_id = 'default-event' WHERE event_id IS NULL`).run();
 
+  countRealPrintsOnly();
   return db;
 }
 
@@ -174,8 +176,17 @@ export function getStudioSettings(): StudioSettings {
     ftpEnabled: getSetting<boolean>("ftpEnabled", false),
     ftpPort: getSetting<number>("ftpPort", 2121),
     ftpUser: getSetting<string>("ftpUser", "camera"),
-    ftpPass: getSetting<string>("ftpPass", "1234"),
+    ftpPass: getFtpPass(),
   };
+}
+
+// Cameras already set up with the old shared default keep working; new setups get their own password.
+function getFtpPass(): string {
+  const saved = getSetting<string>("ftpPass", "");
+  if (saved) return saved;
+  const pass = getSetting<boolean>("ftpEnabled", false) ? "1234" : String(randomInt(100000, 1000000));
+  setSetting("ftpPass", pass);
+  return pass;
 }
 
 export function updateStudioSettings(patch: Partial<StudioSettings>): StudioSettings {
@@ -653,6 +664,14 @@ export function getPrintFilePath(id: string): string | null {
   return row?.print_file ?? null;
 }
 
+// The couple's custom title belongs to the event being shot now, not to earlier events.
+export function getEventTitle(event: EventProfile): string {
+  const { branding, activeEventId } = getStudioSettings();
+  return event.id === activeEventId && branding.showCustomText && branding.title
+    ? branding.title
+    : event.name;
+}
+
 export function listPrintJobs(limit = 500, eventId?: string): PrintJobRecord[] {
   if (eventId && eventId !== "all") {
     const rows = db
@@ -707,7 +726,7 @@ export function getAlbumAnalytics(eventId?: string): AlbumAnalytics {
          COUNT(*) as totalStrips,
          COALESCE(SUM(scan_count), 0) as totalScans,
          COALESCE(SUM(download_count), 0) as totalDownloads,
-         COALESCE(SUM(CASE WHEN print_status IN ('printed', 'mock_printed') THEN copies ELSE 0 END), 0) as totalSheets,
+         COALESCE(SUM(CASE WHEN print_status = 'printed' THEN copies ELSE 0 END), 0) as totalSheets,
          COALESCE(SUM(CASE WHEN print_status = 'awaiting_approval' THEN 1 ELSE 0 END), 0) as awaitingApproval
        FROM print_jobs
        WHERE archived = 0 ${filterSql}`
@@ -787,12 +806,30 @@ export function getPendingUploadJobs(limit = 5): Array<{
     .all(limit) as any[];
 }
 
+/**
+ * Cards made for QR only used to count as paper. Runs once, and moves the starting
+ * point so the paper figure the team already sees does not jump.
+ */
+function countRealPrintsOnly(): void {
+  if (getSetting("paperCountsRealPrints", false)) return;
+  const row = db
+    .prepare(
+      `SELECT COALESCE(SUM(copies), 0) as total FROM print_jobs
+       WHERE print_status IN ('printed', 'mock_printed')`
+    )
+    .get() as { total: number };
+  const used = Math.max(0, row.total - getSetting("sheetsBaseline", 0));
+  // May be negative: that is the paper already counted as used before this change.
+  setSetting("sheetsBaseline", getTotalPrintedSheetsRaw() - used);
+  setSetting("paperCountsRealPrints", true);
+}
+
 export function getTotalPrintedSheetsRaw(): number {
   const row = db
     .prepare(
       `SELECT COALESCE(SUM(copies), 0) as total
        FROM print_jobs
-       WHERE print_status IN ('printed', 'mock_printed')`
+       WHERE print_status = 'printed'`
     )
     .get() as { total: number };
   return Number(row.total || 0);

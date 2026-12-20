@@ -1,0 +1,46 @@
+/* Only what the on-site screen needs beyond the shared stylesheet in guest-web. */
+.team.onsite { grid-template-rows: auto auto minmax(0, 1fr); }
+.onsite button.which { text-align: left; white-space: nowrap; overflow: hidden; }
+.note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; padding: 4px 24px; background: var(--wall); }
+.note p { padding: 8px 0; }
+.live { --h: calc(100dvh - 400px); position: relative; width: min(100%, calc(var(--h) * var(--ratio))); margin-inline: auto; }
+.onsite .make .sheet { display: block; flex: none; }
+.onsite .make { justify-content: center; }
+.onsite .shots i.flag { left: auto; right: 0; background: var(--bg); color: var(--bad); }
+.onsite .shots i.used { background: var(--bg); color: var(--ink); }
+.onsite .shots button.off img { opacity: 0.35; }
+.onsite .shots .tile { position: relative; }
+.onsite .shots .tile > button:first-child { width: 100%; display: block; }
+.onsite .shots .more { position: absolute; top: 0; right: 0; width: 44px; display: grid; place-items: center; background: none; aspect-ratio: auto; color: #fff; filter: drop-shadow(0 0 3px #000); }
+.find { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; padding-bottom: 8px; }
+.find input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); background: var(--bg); width: 190px; }
+.short { display: none; }
+.drop { outline: 3px solid var(--acc); outline-offset: -3px; }
+.list .thumb { width: 64px; background: var(--wall); flex: none; }
+.list .thumb img { width: 64px; height: 84px; object-fit: contain; }
+.list li.job > .grow { flex: 1 1 220px; }
+.list li.job { justify-content: flex-start; }
+.list li.job > .links { margin-left: auto; }
+.over { position: fixed; inset: 0; z-index: 50; display: grid; background: var(--wall); }
+.over .qrview svg { background: #fff; width: min(300px, 70vw); height: auto; padding: 14px; box-sizing: content-box; }
+
+@media (max-width: 1023px), (orientation: portrait) {
+  .live { --h: 34dvh; }
+  .onsite .make { max-height: 62dvh; overflow-y: auto; justify-content: flex-start; }
+  .onsite .make .sheet { flex: 0 0 34%; height: auto; align-self: flex-start; }
+}
+@media (max-width: 640px) {
+  .onsite .make .sheet { flex-basis: 32%; }
+  .note { padding: 4px 16px; }
+  .long { display: none; }
+  .short { display: inline; }
+}
+
+.status-box { position: absolute; right: 0; top: 100%; z-index: 40; width: min(380px, 92vw); max-height: 84dvh; overflow-y: auto; padding: 20px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 20px 50px #0003; }
+.status-box ul { list-style: none; padding: 0; margin: 8px 0; }
+.status-box li { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); }
+.status-box li span:last-child { text-align: right; overflow-wrap: anywhere; }
+.status-box .links { justify-content: flex-start; margin-bottom: 14px; }
+.pair { display: flex; gap: 16px; align-items: center; padding: 12px 0; }
+.pair svg { flex: none; background: #fff; padding: 6px; box-sizing: content-box; }
+@media (max-width: 640px) { .status-box { position: fixed; inset: auto 0 0; width: 100%; } }

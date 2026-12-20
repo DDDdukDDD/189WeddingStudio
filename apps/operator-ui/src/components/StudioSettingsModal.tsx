@@ -44,7 +44,7 @@ interface StudioSettingsModalProps {
   onDeleteTemplate: (id: string) => Promise<void>;
   onUploadLut: (file: File) => Promise<void>;
   onDeleteLut: (id: string) => Promise<void>;
-  onCreateEvent: (input: { name: string; dateText: string; studioCredit: string }) => Promise<void>;
+  onOpenWizard: () => void;
   onUpdateEvent: (id: string, patch: Partial<EventProfile>) => Promise<void>;
   onActivateEvent: (id: string) => Promise<void>;
   onUploadEventMedia: (id: string, kind: "cover" | "logo", file: File) => Promise<void>;
@@ -78,7 +78,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   onDeleteTemplate,
   onUploadLut,
   onDeleteLut,
-  onCreateEvent,
+  onOpenWizard,
   onUpdateEvent,
   onActivateEvent,
   onUploadEventMedia,
@@ -98,13 +98,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   }, [initialTab]);
   const [draft, setDraft] = useState<StudioSettings>(settings);
   const [eventDraft, setEventDraft] = useState<EventProfile | null>(activeEvent);
-  const [newEventName, setNewEventName] = useState("");
   const [newZoneName, setNewZoneName] = useState("");
   const [uploadingMedia, setUploadingMedia] = useState<"cover" | "logo" | null>(null);
-  const [newEventDate, setNewEventDate] = useState(
-    new Date().toLocaleDateString("en-GB").replace(/\//g, " . ")
-  );
-  const [creatingEvent, setCreatingEvent] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [printers, setPrinters] = useState<PrinterDeviceInfo[]>([]);
@@ -170,7 +165,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         ok: true,
         message:
           data.mode === "mock"
-            ? "สร้างแผ่นทดสอบ calibration_test เรียบร้อย (โหมด Mock)"
+            ? "สร้างไฟล์แผ่นทดสอบแล้ว แต่ยังไม่ได้พิมพ์ เพราะยังไม่ได้เลือกเครื่องพิมพ์"
             : `ส่งแผ่นทดสอบไปที่เครื่อง ${data.printerName} แล้ว`,
         jpgUrl: `${engineUrl}${data.jpgUrl}`,
       });
@@ -205,21 +200,6 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
     }
   };
 
-  const handleCreateEventClick = async () => {
-    if (!newEventName.trim() || creatingEvent) return;
-    setCreatingEvent(true);
-    try {
-      await onCreateEvent({
-        name: newEventName.trim(),
-        dateText: newEventDate.trim(),
-        studioCredit: eventDraft?.studioCredit || "189 Wedding Studio",
-      });
-      setNewEventName("");
-    } finally {
-      setCreatingEvent(false);
-    }
-  };
-
   const usedSheets = health?.totalPrintedSheets ?? 0;
   const capacity = draft.paperCapacity || health?.paperCapacity || 700;
   const remaining = Math.max(0, capacity - usedSheets);
@@ -228,7 +208,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 animate-backdrop-in"
+      className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center sm:p-4 animate-backdrop-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -238,16 +218,14 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-line flex items-center justify-between">
           <div>
             <h2 className="font-sans text-lg sm:text-xl font-semibold text-ink leading-none">
-              ตั้งค่าสตูดิโอ
+              งานและการตั้งค่า
             </h2>
-            <p className="text-xs text-ink-muted mt-1">
-              กรอบข้อความ • หลายงาน &amp; PDPA • เครื่องพิมพ์ &amp; FTP ไร้สาย • Kiosk
-            </p>
+            
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-surface-subtle hover:bg-line text-ink-muted hover:text-ink flex items-center justify-center transition"
+            className="w-8 h-8 bg-surface-subtle hover:bg-line text-ink-muted hover:text-ink flex items-center justify-center transition"
             aria-label="ปิด"
           >
             <IconX className="w-4 h-4" />
@@ -258,17 +236,17 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
         <div className="shrink-0 px-5 sm:px-6 py-3 border-b border-line flex items-center gap-2 overflow-x-auto no-scrollbar">
           {(
             [
-              ["frame", "กรอบ & ข้อความ"],
-              ["event", "งาน / PDPA / สถิติ"],
-              ["printer", "เครื่องพิมพ์ & FTP"],
-              ["system", "Cloud & Kiosk"],
+              ["frame", "กรอบและข้อความ"],
+              ["event", "งานและอัลบั้ม"],
+              ["printer", "เครื่องพิมพ์และกล้อง"],
+              ["system", "รหัสและสำรองข้อมูล"],
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-xs font-medium leading-normal transition ${
+              className={`shrink-0 whitespace-nowrap px-4 py-2 text-xs font-medium leading-normal transition ${
                 tab === key
                   ? "bg-btn-primary text-btn-primary-text shadow-sm"
                   : "text-ink-muted hover:text-ink bg-surface-subtle"
@@ -287,7 +265,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2.5">
                   <span className="text-xs font-semibold text-ink">
-                    เลือกรูปแบบกรอบ (300 DPI)
+                    เลือกรูปแบบกรอบ 
                   </span>
                   <button
                     type="button"
@@ -295,10 +273,10 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                       onClose();
                       onOpenFrameBuilder();
                     }}
-                    className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent-soft px-3 py-1 text-[11px] font-semibold text-accent hover:bg-accent/20 transition"
+                    className="inline-flex items-center gap-1 border border-accent/40 bg-accent-soft px-3 py-1 text-sm font-semibold text-accent hover:bg-accent/20 transition"
                   >
                     <IconPlus className="w-3 h-3" />
-                    สร้างกรอบจาก PNG (Canva)
+                    สร้างกรอบจากไฟล์ PNG
                   </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -337,7 +315,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                             <div className="text-xs font-semibold text-ink leading-tight">
                               {tpl.name}
                             </div>
-                            <div className="text-[10px] text-ink-muted mt-0.5 leading-snug">
+                            <div className="text-sm text-ink-muted mt-0.5 leading-snug">
                               {tpl.description || `${tpl.photosRequired} รูป`}
                             </div>
                           </div>
@@ -363,13 +341,13 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-semibold text-ink">
-                      นำเข้าโทนสี .cube LUT (Lightroom / Premiere)
+                      ไฟล์สี .cube จาก Lightroom หรือ Premiere
                     </div>
-                    <div className="text-[11px] text-ink-muted">
+                    <div className="text-sm text-ink-muted">
                       ใช้งานร่วมกับภาพทุกใบตอนประกอบสติ๊กเกอร์อัตโนมัติ
                     </div>
                   </div>
-                  <label className="cursor-pointer inline-flex items-center gap-1 rounded-full border border-line bg-surface-subtle hover:bg-line px-3 py-1.5 text-[11px] font-medium text-ink">
+                  <label className="cursor-pointer inline-flex items-center gap-1 border border-line bg-surface-subtle hover:bg-line px-3 py-1.5 text-sm font-medium text-ink">
                     <IconPlus className="w-3 h-3" />
                     นำเข้า .cube
                     <input
@@ -389,18 +367,18 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setDraft((d) => ({ ...d, activeLutId: "" }))}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium border ${
+                    className={` px-3 py-1 text-sm font-medium border ${
                       !draft.activeLutId
                         ? "border-accent bg-accent-soft text-accent"
                         : "border-line bg-surface text-ink-muted"
                     }`}
                   >
-                    ไม่ใช้ LUT
+                    ไม่ใช้ไฟล์สี
                   </button>
                   {luts.map((lut) => (
                     <span
                       key={lut.id}
-                      className={`inline-flex items-center gap-1.5 rounded-full pl-3 pr-1.5 py-1 text-[11px] font-medium border ${
+                      className={`inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 text-sm font-medium border ${
                         draft.activeLutId === lut.id
                           ? "border-accent bg-accent-soft text-accent"
                           : "border-line bg-surface text-ink"
@@ -416,7 +394,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                         type="button"
                         onClick={() => void onDeleteLut(lut.id)}
                         className="p-0.5 hover:text-rose-600"
-                        title="ลบ LUT"
+                        title="ลบไฟล์สี"
                       >
                         <IconX className="w-3 h-3" />
                       </button>
@@ -441,9 +419,9 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 >
                   <div>
                     <div className="text-xs font-semibold text-ink">
-                      ใช้ข้อความกำหนดเองบนกรอบ (ไม่ต้องแก้ Photoshop)
+                      พิมพ์ชื่อและข้อความบนกรอบ
                     </div>
-                    <div className="text-[11px] text-ink-muted">
+                    <div className="text-sm text-ink-muted">
                       แสดงชื่อบ่าวสาว / วันที่ / ข้อความไทยท้ายเฟรมอัตโนมัติ
                     </div>
                   </div>
@@ -465,7 +443,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 {draft.branding.showCustomText && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 animate-fade-up">
                     <label className="block sm:col-span-2">
-                      <span className="text-[11px] font-medium text-ink-muted">
+                      <span className="text-sm font-medium text-ink-muted">
                         ชื่อหัวเรื่อง / ชื่อบ่าวสาว
                       </span>
                       <input
@@ -482,7 +460,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                       />
                     </label>
                     <label className="block">
-                      <span className="text-[11px] font-medium text-ink-muted">
+                      <span className="text-sm font-medium text-ink-muted">
                         วันที่ / สถานที่
                       </span>
                       <input
@@ -499,7 +477,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                       />
                     </label>
                     <label className="block">
-                      <span className="text-[11px] font-medium text-ink-muted">
+                      <span className="text-sm font-medium text-ink-muted">
                         ข้อความท้ายกรอบ
                       </span>
                       <input
@@ -529,25 +507,25 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 <div className="space-y-2.5">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div className="rounded-2xl border border-line bg-surface-subtle/60 p-3 text-center">
-                      <div className="text-[10px] text-ink-subtle uppercase tracking-wider">ภาพชุด</div>
+                      <div className="text-sm text-ink-subtle tracking-wider">ภาพชุด</div>
                       <div className="text-xl font-semibold text-ink tabular-nums mt-0.5">
                         {analytics.totalStrips}
                       </div>
                     </div>
                     <div className="rounded-2xl border border-line bg-surface-subtle/60 p-3 text-center">
-                      <div className="text-[10px] text-ink-subtle uppercase tracking-wider">แผ่นพิมพ์</div>
+                      <div className="text-sm text-ink-subtle tracking-wider">แผ่นพิมพ์</div>
                       <div className="text-xl font-semibold text-ink tabular-nums mt-0.5">
                         {analytics.totalSheets}
                       </div>
                     </div>
                     <div className="rounded-2xl border border-line bg-surface-subtle/60 p-3 text-center">
-                      <div className="text-[10px] text-ink-subtle uppercase tracking-wider">สแกน QR</div>
+                      <div className="text-sm text-ink-subtle tracking-wider">สแกน QR</div>
                       <div className="text-xl font-semibold text-accent tabular-nums mt-0.5">
                         {analytics.totalScans}
                       </div>
                     </div>
                     <div className="rounded-2xl border border-line bg-surface-subtle/60 p-3 text-center">
-                      <div className="text-[10px] text-ink-subtle uppercase tracking-wider">ดาวน์โหลด</div>
+                      <div className="text-sm text-ink-subtle tracking-wider">ดาวน์โหลด</div>
                       <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
                         {analytics.totalDownloads}
                       </div>
@@ -567,7 +545,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
               {/* Switch / Create Event */}
               <div className="rounded-2xl border border-line bg-surface-subtle/50 p-4 space-y-3">
                 <div className="text-xs font-semibold text-ink">
-                  จัดการหลายงาน (Multi-Event Profiles)
+                  งานทั้งหมด แตะเพื่อสลับงาน
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {events.map((evt) => {
@@ -577,7 +555,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                         key={evt.id}
                         type="button"
                         onClick={() => onActivateEvent(evt.id)}
-                        className={`rounded-full px-3 py-1.5 text-xs font-medium border transition ${
+                        className={` px-3 py-1.5 text-xs font-medium border transition ${
                           isCurrent
                             ? "border-accent bg-accent-soft text-accent font-semibold"
                             : "border-line bg-surface text-ink-muted hover:text-ink"
@@ -588,38 +566,16 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     );
                   })}
                 </div>
-                <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={newEventName}
-                    onChange={(e) => setNewEventName(e.target.value)}
-                    placeholder="สร้างงานใหม่ เช่น งานแต่งบอส & พลอย"
-                    className="flex-1 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink focus:outline-none focus:border-accent"
-                  />
-                  <input
-                    type="text"
-                    value={newEventDate}
-                    onChange={(e) => setNewEventDate(e.target.value)}
-                    placeholder="วันที่"
-                    className="sm:w-32 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink focus:outline-none focus:border-accent"
-                  />
-                  <button
-                    type="button"
-                    disabled={!newEventName.trim() || creatingEvent}
-                    onClick={handleCreateEventClick}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-btn-primary text-btn-primary-text px-3.5 py-2 text-xs font-semibold disabled:opacity-40"
-                  >
-                    <IconPlus className="w-3.5 h-3.5" />
-                    สร้างงาน
-                  </button>
-                </div>
+                <button type="button" className="go fit" onClick={onOpenWizard}>
+                  สร้างงาน
+                </button>
               </div>
 
               {/* Active Event Branding / Watermark / PDPA */}
               {eventDraft && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-line pt-4">
                   <label className="block">
-                    <span className="text-[11px] font-medium text-ink-muted">ชื่ออีเวนต์ (แสดงบนอัลบั้ม)</span>
+                    <span className="text-sm font-medium text-ink-muted">ชื่องานบนอัลบั้ม</span>
                     <input
                       type="text"
                       value={eventDraft.name}
@@ -628,7 +584,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[11px] font-medium text-ink-muted">เครดิตสตูดิโอ / ลายน้ำดิจิทัล</span>
+                    <span className="text-sm font-medium text-ink-muted">เครดิตสตูดิโอ</span>
                     <input
                       type="text"
                       value={eventDraft.studioCredit}
@@ -640,7 +596,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[11px] font-medium text-ink-muted">วันหมดอายุอัลบั้ม (เว้นว่างได้)</span>
+                    <span className="text-sm font-medium text-ink-muted">วันปิดอัลบั้ม ถ้าเว้นว่างจะเปิดตลอด</span>
                     <input
                       type="date"
                       value={eventDraft.expiresAt ? eventDraft.expiresAt.slice(0, 10) : ""}
@@ -654,7 +610,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     />
                   </label>
                   <div>
-                    <span className="text-[11px] font-medium text-ink-muted">สีธีมหน้าอัลบั้ม (/album &amp; QR)</span>
+                    <span className="text-sm font-medium text-ink-muted">สีประจำงานบนหน้าแขก</span>
                     <div className="flex items-center gap-2 mt-2">
                       {ACCENT_PRESETS.map((hex) => (
                         <button
@@ -687,7 +643,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                       <div className="text-xs font-semibold text-ink">
                         ฝังแถบเครดิตสตูดิโอเฉพาะไฟล์โหลดมือถือ
                       </div>
-                      <div className="text-[11px] text-ink-muted">
+                      <div className="text-sm text-ink-muted">
                         ใบสติ๊กเกอร์ที่พิมพ์จริงให้แขกจะสะอาดไม่มีลายน้ำ
                       </div>
                     </div>
@@ -707,8 +663,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   {/* Cover Banner & Studio Logo PNG */}
                   <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div className="rounded-xl border border-line bg-surface-subtle/50 p-3 space-y-2">
-                      <div className="text-[11px] font-semibold text-ink">
-                        รูปปกอัลบั้ม (Cover Banner หน้า /album)
+                      <div className="text-sm font-semibold text-ink">
+                        รูปปกอัลบั้ม 
                       </div>
                       {activeEvent?.coverUrl ? (
                         <div className="relative overflow-hidden rounded-lg border border-line aspect-[2/1] bg-black/5">
@@ -719,12 +675,12 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                           />
                         </div>
                       ) : (
-                        <div className="rounded-lg border border-dashed border-line-strong py-5 text-center text-[10.5px] text-ink-subtle">
+                        <div className="rounded-lg border border-dashed border-line-strong py-5 text-center text-sm text-ink-subtle">
                           ยังไม่ได้เลือกรูปปก (แนวนอน 2:1)
                         </div>
                       )}
                       <div className="flex gap-2">
-                        <label className="flex-1 text-center cursor-pointer rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-[11px] font-medium text-ink transition">
+                        <label className="flex-1 text-center cursor-pointer rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-sm font-medium text-ink transition">
                           {uploadingMedia === "cover" ? "กำลังอัปโหลด..." : "อัปโหลดรูปปก"}
                           <input
                             type="file"
@@ -747,7 +703,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                           <button
                             type="button"
                             onClick={() => void onDeleteEventMedia(activeEvent.id, "cover")}
-                            className="rounded-lg border border-rose-500/30 text-rose-600 px-2.5 text-[11px]"
+                            className="rounded-lg border border-rose-500/30 text-rose-600 px-2.5 text-sm"
                           >
                             ลบ
                           </button>
@@ -756,8 +712,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     </div>
 
                     <div className="rounded-xl border border-line bg-surface-subtle/50 p-3 space-y-2">
-                      <div className="text-[11px] font-semibold text-ink">
-                        โลโก้สตูดิโอ (.png ลายน้ำ &amp; หน้าอัลบั้ม)
+                      <div className="text-sm font-semibold text-ink">
+                        โลโก้สตูดิโอ 
                       </div>
                       {activeEvent?.logoUrl ? (
                         <div className="rounded-lg border border-line py-4 px-3 bg-[#1A1815] flex items-center justify-center">
@@ -768,12 +724,12 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                           />
                         </div>
                       ) : (
-                        <div className="rounded-lg border border-dashed border-line-strong py-5 text-center text-[10.5px] text-ink-subtle">
+                        <div className="rounded-lg border border-dashed border-line-strong py-5 text-center text-sm text-ink-subtle">
                           ยังไม่ได้อัปโหลดโลโก้ (พื้นโปร่งใส)
                         </div>
                       )}
                       <div className="flex gap-2">
-                        <label className="flex-1 text-center cursor-pointer rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-[11px] font-medium text-ink transition">
+                        <label className="flex-1 text-center cursor-pointer rounded-lg border border-line bg-surface hover:bg-surface-subtle py-1.5 text-sm font-medium text-ink transition">
                           {uploadingMedia === "logo" ? "กำลังอัปโหลด..." : "อัปโหลดโลโก้"}
                           <input
                             type="file"
@@ -796,7 +752,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                           <button
                             type="button"
                             onClick={() => void onDeleteEventMedia(activeEvent.id, "logo")}
-                            className="rounded-lg border border-rose-500/30 text-rose-600 px-2.5 text-[11px]"
+                            className="rounded-lg border border-rose-500/30 text-rose-600 px-2.5 text-sm"
                           >
                             ลบ
                           </button>
@@ -808,20 +764,20 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   {/* Event Sub-folders / Zones */}
                   <div className="sm:col-span-2 rounded-xl border border-line bg-surface-subtle/50 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-ink">
-                        โฟลเดอร์ย่อย / โซนในงาน (เช่น พิธีเช้า, ฉลองเย็น, Backdrop)
+                      <span className="text-sm font-semibold text-ink">
+                        ช่วงของงาน (เช่น พิธีเช้า, ฉลองเย็น, Backdrop)
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(eventDraft.folders || []).length === 0 && (
-                        <span className="text-[11px] text-ink-subtle">ยังไม่มีโซนย่อย</span>
+                        <span className="text-sm text-ink-subtle">ยังไม่มี</span>
                       )}
                       {(eventDraft.folders || []).map((z) => {
                         const isActive = eventDraft.activeFolder === z;
                         return (
                           <span
                             key={z}
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${
+                            className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-sm ${
                               isActive
                                 ? "border-accent bg-accent-soft text-accent font-medium"
                                 : "border-line bg-surface text-ink-muted"
@@ -911,7 +867,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                       <div className="text-xs font-semibold text-ink">
                         แสดงข้อความแจ้งเตือน PDPA หน้าดาวน์โหลด
                       </div>
-                      <div className="text-[11px] text-ink-muted">
+                      <div className="text-sm text-ink-muted">
                         เหมาะกับงานองค์กร แบรนด์ และอีเวนต์ที่ต้องการความเป็นมืออาชีพ
                       </div>
                     </div>
@@ -946,10 +902,10 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     <IconWifi className="w-4 h-4 text-accent mt-0.5 shrink-0" />
                     <div>
                       <div className="text-xs font-semibold text-ink">
-                        Built-in Camera FTP Hub (รับรูปไร้สายจากกล้อง)
+                        รับรูปจากกล้อง Wi-Fi
                       </div>
-                      <div className="text-[11px] text-ink-muted">
-                        ต่อ Sony / Canon / Nikon / Fuji ส่ง JPG เข้า Watch Folder โดยไม่ต้องใช้สาย USB
+                      <div className="text-sm text-ink-muted">
+                        ต่อ Sony / Canon / Nikon / Fuji ส่ง JPG เข้าโน้ตบุ๊กโดยไม่ต้องใช้สาย USB
                       </div>
                     </div>
                   </div>
@@ -970,37 +926,37 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   <div className="space-y-2.5 pt-2 border-t border-line">
                     <div className="grid grid-cols-3 gap-2">
                       <label className="block">
-                        <span className="text-[10px] text-ink-muted">Port</span>
+                        <span className="text-sm text-ink-muted">พอร์ต</span>
                         <input
                           type="number"
                           value={draft.ftpPort}
                           onChange={(e) =>
                             setDraft((d) => ({ ...d, ftpPort: Number(e.target.value) || 2121 }))
                           }
-                          className="mt-0.5 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-mono"
+                          className="mt-0.5 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs tabular-nums"
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[10px] text-ink-muted">User</span>
+                        <span className="text-sm text-ink-muted">ชื่อผู้ใช้</span>
                         <input
                           type="text"
                           value={draft.ftpUser}
                           onChange={(e) => setDraft((d) => ({ ...d, ftpUser: e.target.value }))}
-                          className="mt-0.5 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-mono"
+                          className="mt-0.5 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs tabular-nums"
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[10px] text-ink-muted">Password</span>
+                        <span className="text-sm text-ink-muted">รหัสผ่าน</span>
                         <input
                           type="text"
                           value={draft.ftpPass}
                           onChange={(e) => setDraft((d) => ({ ...d, ftpPass: e.target.value }))}
-                          className="mt-0.5 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-mono"
+                          className="mt-0.5 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs tabular-nums"
                         />
                       </label>
                     </div>
-                    <div className="flex items-center justify-between rounded-xl bg-surface border border-line px-3 py-2 text-[11px]">
-                      <span className="font-mono text-ink truncate">
+                    <div className="flex items-center justify-between rounded-xl bg-surface border border-line px-3 py-2 text-sm">
+                      <span className="tabular-nums text-ink truncate">
                         ftp://{health?.lanIp || ftpStatus?.host || "LAN-IP"}:{draft.ftpPort}
                       </span>
                       <button
@@ -1016,7 +972,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                         คัดลอก
                       </button>
                     </div>
-                    <div className="text-[10px] text-ink-subtle">
+                    <div className="text-sm text-ink-subtle">
                       สถานะ: {ftpStatus?.running ? "กำลังเปิดรับไฟล์" : "กดบันทึกการตั้งค่าเพื่อเริ่ม FTP"} • รับรูปแล้ว{" "}
                       {ftpStatus?.uploadsReceived ?? 0} ใบ
                     </div>
@@ -1031,12 +987,12 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     <div className="text-xs font-semibold text-ink">
                       ตัวนับม้วนกระดาษ 4×6
                     </div>
-                    <div className="text-[11px] text-ink-muted mt-0.5 tabular-nums">
+                    <div className="text-sm text-ink-muted mt-0.5 tabular-nums">
                       พิมพ์ไปแล้ว {usedSheets} แผ่น • เหลือประมาณ {remaining} แผ่น
                     </div>
                   </div>
                   {remaining <= 50 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2.5 py-0.5 text-[10px] font-semibold">
+                    <span className="inline-flex items-center gap-1 bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2.5 py-0.5 text-sm font-semibold">
                       <IconAlert className="w-3 h-3" />
                       ใกล้หมด
                     </span>
@@ -1088,8 +1044,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-ink">เลือกเครื่องพิมพ์</span>
-                  <span className="text-[11px] font-mono text-ink-muted">
-                    {health?.printerName || "MOCK_PRINTER"}
+                  <span className="text-sm tabular-nums text-ink-muted">
+                    {health?.printerName || "ยังไม่ได้ต่อ"}
                   </span>
                 </div>
 
@@ -1105,7 +1061,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 >
                   <IconPrinter className="w-4 h-4 shrink-0" />
                   <div className="flex-1 min-w-0 font-medium text-ink">
-                    Mock Mode (บันทึกไฟล์อย่างเดียว)
+                    ไม่ใช้เครื่องพิมพ์ สร้าง QR อย่างเดียว
                   </div>
                 </button>
 
@@ -1140,8 +1096,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
 
                 <div className="rounded-xl border border-line bg-surface-subtle/60 p-3 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="text-xs">
-                    <div className="font-semibold text-ink">พิมพ์แผ่นทดสอบ (Calibration)</div>
-                    <div className="text-[10px] text-ink-muted">
+                    <div className="font-semibold text-ink">พิมพ์แผ่นทดสอบ</div>
+                    <div className="text-sm text-ink-muted">
                       เช็กเส้นตัด 2×6, สีผิว, ภาษาไทย และ QR บนกระดาษจริง
                     </div>
                   </div>
@@ -1187,10 +1143,10 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 >
                   <div>
                     <div className="text-xs font-semibold text-ink">
-                      Cowork Auto-Print (พิมพ์ทันทีจากมือถือผู้ช่วย)
+                      งานจากมือถือผู้ช่วย พิมพ์ได้ทันที
                     </div>
-                    <div className="text-[11px] text-ink-muted">
-                      หากปิดไว้ งานจาก /cowork จะเข้าคิว “รออนุมัติ” ให้โต๊ะหลักกดพิมพ์
+                    <div className="text-sm text-ink-muted">
+                      ถ้าปิดไว้ งานจะรอให้โต๊ะหลักกดอนุมัติก่อน
                     </div>
                   </div>
                   <span
@@ -1216,11 +1172,11 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 <div className="flex items-start gap-3">
                   <IconCloud className="w-5 h-5 text-ink-muted mt-0.5 shrink-0" />
                   <div>
-                    <div className="text-xs font-semibold text-ink">Cloudflare R2 Sync</div>
-                    <div className="text-[11px] text-ink-muted mt-0.5">
+                    <div className="text-xs font-semibold text-ink">ส่งรูปขึ้นอินเทอร์เน็ต</div>
+                    <div className="text-sm text-ink-muted mt-0.5">
                       {health?.cloudEnabled
                         ? `รออัปโหลด ${health.pendingUploads} • ล้มเหลว ${health.failedUploads}`
-                        : "ยังไม่ได้ตั้งค่า R2 — ทำงานโหมดออฟไลน์ LAN 100%"}
+                        : "ยังไม่ได้ต่อ แขกเปิดรูปได้เฉพาะ Wi-Fi ของงาน"}
                     </div>
                   </div>
                 </div>
@@ -1231,7 +1187,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface hover:bg-surface-subtle disabled:opacity-40 px-3 py-1.5 text-xs font-medium text-ink transition"
                 >
                   <IconRefresh className="w-3.5 h-3.5" />
-                  ซิงก์ใหม่
+                  ส่งใหม่
                 </button>
               </div>
 
@@ -1239,11 +1195,11 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                     <IconHardDrive className="w-4 h-4 text-ink-muted" />
-                    สำรองข้อมูล &amp; ล้างคิวงานปัจจุบัน
+                    สำรองข้อมูล &amp; เริ่มคิวใหม่
                   </div>
                   {health?.freeDiskGb !== null && health?.freeDiskGb !== undefined && (
                     <span
-                      className={`text-[11px] font-mono tabular-nums ${
+                      className={`text-sm tabular-nums tabular-nums ${
                         health.freeDiskGb < 2 ? "text-rose-600 font-semibold" : "text-ink-muted"
                       }`}
                     >
@@ -1274,7 +1230,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface hover:border-accent/50 hover:bg-accent-soft/40 px-3.5 py-2 text-xs font-medium text-ink transition"
                   >
                     <IconRefresh className="w-3.5 h-3.5" />
-                    ล้างไฟล์กำพร้า
+                    ลบไฟล์ที่ไม่ได้ใช้
                   </button>
 
                   {!confirmReset ? (
@@ -1284,7 +1240,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3.5 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 transition"
                     >
                       <IconTrash className="w-3.5 h-3.5" />
-                      ล้างคิวงานปัจจุบัน
+                      เริ่มคิวใหม่
                     </button>
                   ) : (
                     <div className="inline-flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs">
@@ -1304,14 +1260,14 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                             setResetting(false);
                           }
                         }}
-                        className="rounded-lg bg-rose-600 text-white px-2.5 py-1 text-[11px] font-semibold"
+                        className="rounded-lg bg-rose-600 text-white px-2.5 py-1 text-sm font-semibold"
                       >
                         {resetting ? "..." : "เริ่มเลย"}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmReset(false)}
-                        className="text-ink-muted hover:text-ink text-[11px]"
+                        className="text-ink-muted hover:text-ink text-sm"
                       >
                         ยกเลิก
                       </button>
@@ -1320,7 +1276,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 </div>
 
                 {backupMsg && (
-                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 break-all">
+                  <p className="text-sm text-emerald-700 dark:text-emerald-400 break-all">
                     {backupMsg}
                   </p>
                 )}
@@ -1331,17 +1287,17 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                     <IconLock className="w-4 h-4 text-accent" />
-                    ระบบ Login แยกสิทธิ์ (สำหรับออนไลน์ / Tunnel / LAN)
+                    รหัสเข้าใช้งานของแต่ละหน้าที่
                   </div>
                   {authStatus && (
-                    <span className="text-[10.5px] rounded-full border border-line bg-surface px-2.5 py-0.5 text-ink-muted">
-                      เซสชันเปิดอยู่ {authStatus.activeSessions} เครื่อง
+                    <span className="text-sm border border-line bg-surface px-2.5 py-0.5 text-ink-muted">
+                      เข้าใช้อยู่ {authStatus.activeSessions} เครื่อง
                     </span>
                   )}
                 </div>
 
-                <p className="text-[11px] text-ink-muted leading-relaxed">
-                  เมื่อเปิดผ่านลิงก์สาธารณะ (Cloudflare Tunnel) ระบบจะ<b>บังคับ Login เสมออัตโนมัติ</b> ส่วนในวง Wi-Fi เดียวกันเลือกเปิด/ปิดได้ด้านล่าง
+                <p className="text-sm text-ink-muted leading-relaxed">
+                  แขกใช้ Wi-Fi วงเดียวกับทีมงาน <b>มือถือและ iPad ทุกเครื่องจึงต้องใส่รหัสก่อนเสมอ</b> ตั้งรหัสด้านล่างก่อนเริ่มงาน
                 </p>
 
                 <button
@@ -1357,8 +1313,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                       });
                       setAuthMsg(
                         !authStatus.requireLoginOnLan
-                          ? "เปิดบังคับ Login ในวง Wi-Fi แล้ว"
-                          : "ปิดบังคับ Login ในวง Wi-Fi แล้ว (Public/Tunnel ยังบังคับเสมอ)"
+                          ? "โน้ตบุ๊กเครื่องนี้ต้องใส่รหัสแล้ว"
+                          : "โน้ตบุ๊กเครื่องนี้เข้าได้โดยไม่ต้องใส่รหัส"
                       );
                     } finally {
                       setSavingAuth(false);
@@ -1368,12 +1324,12 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 >
                   <div>
                     <div className="text-xs font-medium text-ink">
-                      บังคับ Login ในวง Wi-Fi เดียวกัน (LAN)
+                      ให้โน้ตบุ๊กเครื่องนี้ต้องใส่รหัสด้วย
                     </div>
-                    <div className="text-[10.5px] text-ink-subtle">
+                    <div className="text-sm text-ink-subtle">
                       {authStatus?.configured.operator
-                        ? "เปิดไว้เมื่ออยากให้มือถือ/iPad ทุกเครื่องใส่รหัสก่อนใช้งาน"
-                        : "ตั้งรหัส Operator ด้านล่างก่อนเพื่อเปิดสวิตช์นี้"}
+                        ? "เปิดไว้ถ้าโน้ตบุ๊กตั้งในที่ที่แขกเดินถึง"
+                        : "ตั้งรหัสโต๊ะหลักด้านล่างก่อนเพื่อเปิดสวิตช์นี้"}
                     </div>
                   </div>
                   <span
@@ -1392,18 +1348,18 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {(
                     [
-                      ["operator", "Operator (เจ้าของ)", operatorPinInput, setOperatorPinInput],
-                      ["cowork", "Cowork (ผู้ช่วย)", coworkPinInput, setCoworkPinInput],
-                      ["sharing", "Sharing (จุดแชร์)", sharingPinInput, setSharingPinInput],
+                      ["operator", "โต๊ะหลัก", operatorPinInput, setOperatorPinInput],
+                      ["cowork", "มือถือผู้ช่วย", coworkPinInput, setCoworkPinInput],
+                      ["sharing", "จอแขก (iPad)", sharingPinInput, setSharingPinInput],
                     ] as const
                   ).map(([rKey, label, val, setVal]) => {
                     const isSet = Boolean(authStatus?.configured[rKey]);
                     return (
                       <div key={rKey} className="rounded-xl border border-line bg-surface p-2.5 space-y-1.5">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-[11px] font-medium text-ink truncate">{label}</span>
+                          <span className="text-sm font-medium text-ink truncate">{label}</span>
                           <span
-                            className={`text-[9.5px] px-1.5 py-0.5 rounded-full ${
+                            className={`text-sm px-1.5 py-0.5 ${
                               isSet
                                 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                                 : "bg-surface-subtle text-ink-subtle"
@@ -1438,7 +1394,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                                 setSavingAuth(false);
                               }
                             }}
-                            className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline"
+                            className="text-sm text-rose-600 dark:text-rose-400 hover:underline"
                           >
                             ล้างรหัสนี้
                           </button>
@@ -1467,7 +1423,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                         setOperatorPinInput("");
                         setCoworkPinInput("");
                         setSharingPinInput("");
-                        setAuthMsg("บันทึกรหัสเข้าใช้งานเรียบร้อย (เข้ารหัสด้วย scrypt แล้ว)");
+                        setAuthMsg("บันทึกรหัสเข้าใช้งานเรียบร้อย");
                       } catch (err: any) {
                         setAuthMsg(err?.message || "บันทึกรหัสไม่สำเร็จ");
                       } finally {
@@ -1488,7 +1444,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                       }}
                       className="rounded-xl border border-line bg-surface hover:bg-surface-subtle px-3 py-2 text-xs font-medium text-ink transition"
                     >
-                      เตะอุปกรณ์อื่นออก
+                      ให้เครื่องอื่นออกจากระบบ
                     </button>
                   )}
 
@@ -1504,14 +1460,14 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                 </div>
 
                 {authMsg && (
-                  <p className="text-[11px] text-accent font-medium">{authMsg}</p>
+                  <p className="text-sm text-accent font-medium">{authMsg}</p>
                 )}
               </div>
 
               <div className="rounded-2xl border border-line bg-surface-subtle/60 p-4 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-ink">
                   <IconLock className="w-4 h-4 text-accent" />
-                  รหัส PIN ออกจากโหมด Kiosk
+                  รหัสปลดล็อกจอแขก
                 </div>
                 <input
                   type="text"
@@ -1521,8 +1477,8 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                   onChange={(e) =>
                     setDraft((d) => ({ ...d, kioskPin: e.target.value.replace(/\D/g, "") }))
                   }
-                  placeholder="เช่น 1234"
-                  className="w-40 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-mono text-ink tracking-widest focus:outline-none focus:border-accent"
+                  placeholder="ตัวเลข 4 ถึง 8 หลัก"
+                  className="w-40 rounded-xl border border-line bg-surface px-3 py-2 text-sm tabular-nums text-ink tracking-widest focus:outline-none focus:border-accent"
                 />
               </div>
             </div>

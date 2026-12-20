@@ -1,15 +1,9 @@
 import QRCode from "qrcode";
 import type { CloudTemplate } from "./templates";
 
-export type CloudPhotoFilter = "original" | "warm" | "bw" | "fade";
+import { applyMatrix, toneMatrix, type CloudPhotoFilter, type CloudPhotoLab } from "./tone";
 
-export interface CloudPhotoLab {
-  brightness: number; // -30..30
-  contrast: number; // -30..30
-  warmth: number; // -30..30
-  saturation: number; // -50..50
-  softGlow: number; // 0..40
-}
+export type { CloudPhotoFilter, CloudPhotoLab };
 
 export const DEFAULT_CLOUD_LAB: CloudPhotoLab = {
   brightness: 0,
@@ -142,29 +136,11 @@ async function loadImageUrl(url: string): Promise<HTMLImageElement> {
   return img;
 }
 
-function buildCssFilter(filter: CloudPhotoFilter, lab: CloudPhotoLab): string {
-  const parts: string[] = [];
-  const b = 1 + (lab.brightness || 0) / 100;
-  const c = 1 + (lab.contrast || 0) / 100;
-  const s = filter === "bw" ? 0 : Math.max(0, 1 + (lab.saturation || 0) / 100);
-
-  if (filter === "bw") {
-    parts.push("grayscale(1)", `contrast(${(1.08 * c).toFixed(3)})`, `brightness(${(0.97 * b).toFixed(3)})`);
-  } else if (filter === "warm") {
-    parts.push("sepia(0.18)", `saturate(${(1.08 * s).toFixed(3)})`, `brightness(${(1.03 * b).toFixed(3)})`, `contrast(${c.toFixed(3)})`);
-  } else if (filter === "fade") {
-    parts.push(`saturate(${(0.84 * s).toFixed(3)})`, `contrast(${(0.92 * c).toFixed(3)})`, `brightness(${(1.06 * b).toFixed(3)})`);
-  } else {
-    if (b !== 1) parts.push(`brightness(${b.toFixed(3)})`);
-    if (c !== 1) parts.push(`contrast(${c.toFixed(3)})`);
-    if (s !== 1) parts.push(`saturate(${s.toFixed(3)})`);
-  }
-
-  if (lab.warmth && filter !== "bw") {
-    if (lab.warmth > 0) parts.push(`sepia(${(lab.warmth / 100).toFixed(3)})`);
-    else parts.push(`hue-rotate(${Math.round(lab.warmth * 0.4)}deg)`);
-  }
-  return parts.join(" ") || "none";
+function newCanvas(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  return { canvas, ctx: canvas.getContext("2d", { willReadFrequently: true })! };
 }
 
 function drawSlotPhoto(
@@ -176,35 +152,40 @@ function drawSlotPhoto(
   filter: CloudPhotoFilter,
   lab: CloudPhotoLab
 ) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(rect.x, rect.y, rect.width, rect.height);
-  ctx.clip();
-
   ctx.fillStyle = matteBg;
   ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
 
   const srcW = img.naturalWidth || rect.width;
   const srcH = img.naturalHeight || rect.height;
-  const scale =
-    fit === "contain"
-      ? Math.min(rect.width / srcW, rect.height / srcH)
-      : Math.max(rect.width / srcW, rect.height / srcH);
+  const scale = Math[fit === "contain" ? "min" : "max"](rect.width / srcW, rect.height / srcH);
   const drawW = srcW * scale;
   const drawH = srcH * scale;
-  const dx = rect.x + (rect.width - drawW) / 2;
-  const dy = rect.y + (rect.height - drawH) / 2;
 
-  ctx.filter = buildCssFilter(filter, lab);
-  ctx.drawImage(img, dx, dy, drawW, drawH);
+  // Only the visible part of the photo goes through colour work, never the paper around it.
+  const photo = newCanvas(Math.min(rect.width, drawW), Math.min(rect.height, drawH));
+  const { width, height } = photo.canvas;
+  photo.ctx.drawImage(img, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
 
-  // Subtle soft wedding glow pass (matches local sharp Photo Lab)
-  if ((lab.softGlow || 0) > 0) {
-    ctx.globalAlpha = Math.min(0.45, (lab.softGlow / 100) * 0.55);
-    ctx.filter = `blur(${Math.max(2, lab.softGlow / 5).toFixed(1)}px) brightness(1.08)`;
-    ctx.drawImage(img, dx, dy, drawW, drawH);
+  const matrix = toneMatrix(filter, lab);
+  if (matrix) {
+    const data = photo.ctx.getImageData(0, 0, width, height);
+    applyMatrix(data.data, matrix);
+    photo.ctx.putImageData(data, 0, 0);
   }
-  ctx.restore();
+
+  if (lab.softGlow > 0) {
+    // Shrinking and enlarging is a blur that every browser supports.
+    const radius = Math.max(2, lab.softGlow / 5) * 1.6;
+    const small = newCanvas(width / radius, height / radius);
+    small.ctx.imageSmoothingQuality = "high";
+    small.ctx.drawImage(photo.canvas, 0, 0, small.canvas.width, small.canvas.height);
+    photo.ctx.globalAlpha = Math.min(0.45, (lab.softGlow / 100) * 0.55);
+    photo.ctx.globalCompositeOperation = "screen";
+    photo.ctx.imageSmoothingQuality = "high";
+    photo.ctx.drawImage(small.canvas, 0, 0, width, height);
+  }
+
+  ctx.drawImage(photo.canvas, rect.x + (rect.width - width) / 2, rect.y + (rect.height - height) / 2);
 }
 
 function drawBrandingText(
@@ -247,10 +228,11 @@ function drawBrandingText(
   const footerY = area.y + (isLandscapeBar ? Math.round(height * 0.89) : Math.round(height * 0.84));
 
   const serifStack = '"Cormorant Garamond", Georgia, "Times New Roman", serif';
+  const thaiSerifStack = '"Noto Serif Thai", "Leelawadee UI", Tahoma, serif';
   const sansStack = '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif';
 
   ctx.fillStyle = "#1A1917";
-  ctx.font = `700 ${titleSize}px ${titleThai ? sansStack : serifStack}`;
+  ctx.font = `500 ${titleSize}px ${titleThai ? thaiSerifStack : serifStack}`;
   ctx.fillText(title, x, titleY, maxTextW);
 
   ctx.fillStyle = "#4F4A42";
@@ -274,11 +256,13 @@ export async function composeStripInBrowser(params: {
   branding: CloudBranding;
 }): Promise<{ printBlob: Blob; stripBlob: Blob; printDataUrl: string; stripDataUrl: string }> {
   const { template, photoUrls, guestUrl, fit, filter, photoLab, branding } = params;
-  if (document.fonts?.ready) {
-    try {
-      await document.fonts.ready;
-    } catch {}
-  }
+  // Canvas does not trigger font loading, so ask for the exact faces the card uses.
+  const words = `${branding.title} ${branding.subtitle} ${branding.footerText} ${branding.watermarkText || ""}`;
+  await Promise.all(
+    ['500 40px "Cormorant Garamond"', '500 40px "Noto Serif Thai"', '500 24px "IBM Plex Sans Thai"', '600 24px "IBM Plex Sans Thai"'].map(
+      (font) => document.fonts?.load(font, words).catch(() => [])
+    )
+  );
 
   const canvas = document.createElement("canvas");
   canvas.width = template.canvasWidth;

@@ -19,3 +19,10 @@ bucket_name = "backdrop-photos"
 binding = "DB"
 database_name = "wedding189-db"
 database_id = "266a95fe-aa0c-4925-ad0e-b045493291ff"
+
+# Private bucket for original photos and print files. Create it first
+# (npx wrangler r2 bucket create backdrop-private, public access OFF), then uncomment.
+# Binding a bucket that does not exist makes the deployment fail. See CLOUD_STUDIO_SETUP.md.
+# [[r2_buckets]]
+# binding = "R2_PRIVATE"
+# bucket_name = "backdrop-private"
