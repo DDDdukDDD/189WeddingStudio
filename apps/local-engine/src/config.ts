@@ -67,7 +67,14 @@ export const config = {
     bucket: (process.env.R2_BUCKET || "backdrop-photos").trim(),
     publicUrl: (process.env.R2_PUBLIC_URL || "").trim(),
   },
+  bridge: {
+    url: (process.env.CLOUD_BRIDGE_URL || "").trim().replace(/\/+$/, ""),
+    key: (process.env.CLOUD_BRIDGE_KEY || "").trim(),
+    eventId: (process.env.CLOUD_BRIDGE_EVENT_ID || "").trim(),
+  },
 };
+
+export const bridgeEnabled = Boolean(config.bridge.url && config.bridge.key);
 
 export const cloudEnabled = Boolean(
   config.r2.endpoint && config.r2.accessKeyId && config.r2.secretAccessKey && config.r2.bucket

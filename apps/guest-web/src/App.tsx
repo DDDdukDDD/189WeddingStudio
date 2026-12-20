@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CloudAlbum } from "./CloudAlbum";
 import { ManualPage } from "./ManualPage";
+import { StudioPage } from "./StudioPage";
 
 const R2_PUBLIC_URL = (import.meta.env.VITE_R2_PUBLIC_URL || "").replace(/\/+$/, "");
 
@@ -113,6 +114,10 @@ export default function App() {
       setSaving(false);
     }
   };
+
+  if (/^\/(studio|admin)(\/|$)/.test(window.location.pathname)) {
+    return <StudioPage />;
+  }
 
   if (/^\/(manual|guide)(\/|$)/.test(window.location.pathname)) {
     return <ManualPage />;
@@ -254,7 +259,20 @@ export default function App() {
           >
             ดูอัลบั้มภาพรวมงานล่าสุด
           </a>
-          <div style={{ marginTop: 16 }}>
+          <div style={{ marginTop: 16, display: "flex", justifyContent: "center", gap: 16 }}>
+            <a
+              href="/studio"
+              style={{
+                fontSize: 11.5,
+                color: "#9E7C44",
+                fontWeight: 500,
+                textDecoration: "none",
+                borderBottom: "1px solid #DFD2B8",
+                paddingBottom: 1,
+              }}
+            >
+              Cloud Studio (ทีมงาน)
+            </a>
             <a
               href="/manual"
               style={{
@@ -265,7 +283,7 @@ export default function App() {
                 paddingBottom: 1,
               }}
             >
-              คู่มือปฏิบัติการสำหรับทีมงาน
+              คู่มือปฏิบัติการ
             </a>
           </div>
         </div>

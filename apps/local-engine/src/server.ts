@@ -71,6 +71,7 @@ import {
   runCalibrationTestPrint,
 } from "./printer.js";
 import { startCloudSyncWorker, syncCloudAlbumSnapshot, triggerImmediateSync } from "./uploader.js";
+import { getCloudBridgeStatus, relayPhotoToCloudBridge, startCloudBridge } from "./cloud-bridge.js";
 import { configureFtpServer, getFtpStatus } from "./ftp-server.js";
 import { deleteLutById, listLuts, saveLutFile } from "./lut.js";
 import { buildZipBuffer } from "./zip.js";
@@ -186,6 +187,7 @@ function buildHealthPayload(): HealthStatus {
     freeDiskGb: getFreeDiskGb(),
     lanIp,
     enginePort: config.port,
+    ...getCloudBridgeStatus(),
   };
 }
 
@@ -272,11 +274,18 @@ const printQueue = new PrintQueue((jobId, _status) => {
 
 const watcher = startWatchFolder((photo) => {
   io.emit("photo:new", photo);
+  void relayPhotoToCloudBridge({
+    filePath: photo.filePath,
+    filename: photo.filename,
+    folder: getActiveEvent().activeFolder || "",
+  });
 });
 
 startCloudSyncWorker((jobId, _status) => {
   io.emit("job:updated", getPrintJobById(jobId));
 });
+
+startCloudBridge();
 
 // Boot Camera FTP Hub if enabled
 {

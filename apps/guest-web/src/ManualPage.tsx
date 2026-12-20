@@ -281,6 +281,20 @@ export const ManualPage: React.FC = () => {
 
         <div className="no-print" style={{ marginTop: 20, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10 }}>
           <a
+            href="/studio"
+            style={{
+              padding: "10px 18px",
+              borderRadius: 12,
+              background: "#9E7C44",
+              color: "#FFFFFF",
+              fontSize: 13,
+              fontWeight: 500,
+              textDecoration: "none",
+            }}
+          >
+            เปิด Cloud Studio (ไม่ต้องติดตั้ง)
+          </a>
+          <a
             href="/album"
             style={{
               padding: "10px 18px",

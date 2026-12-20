@@ -206,6 +206,10 @@ export interface HealthStatus {
   freeDiskGb: number | null;
   lanIp: string;
   enginePort: number;
+  bridgeEnabled?: boolean;
+  bridgeOnline?: boolean;
+  bridgePrintedCount?: number;
+  bridgeLastError?: string | null;
 }
 
 export interface PrinterDeviceInfo {

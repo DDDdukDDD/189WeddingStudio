@@ -54,7 +54,7 @@ export async function listSystemPrinters(): Promise<PrinterDeviceInfo[]> {
   }
 }
 
-async function sendFileToPrinter(params: {
+export async function sendFileToPrinter(params: {
   filePath: string;
   copies: number;
   widthPx: number;
