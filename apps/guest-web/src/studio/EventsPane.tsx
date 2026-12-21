@@ -3,6 +3,7 @@ import { thaiDate } from "../lib/guest";
 import { api, type StudioEvent } from "./api";
 import { Dialog } from "./Dialog";
 import { EventForm } from "./EventForm";
+import { EventSign } from "./EventSign";
 
 /** The chosen cover, else the newest photo, else the newest card hung on the wall. */
 function Face({ event: e }: { event: StudioEvent }) {
@@ -23,6 +24,7 @@ export function EventsPane(props: {
   const { events, notify } = props;
   const [editing, setEditing] = useState<StudioEvent | "new" | null>(null);
   const [removing, setRemoving] = useState<StudioEvent | null>(null);
+  const [sign, setSign] = useState<StudioEvent | null>(null);
   const [busy, setBusy] = useState("");
 
   const run = async (label: string, job: () => Promise<void>) => {
@@ -88,6 +90,11 @@ export function EventsPane(props: {
               )}
               <div className="links">
                 {!e.archivedAt && (
+                  <button className="txt small" onClick={() => setSign(e)}>
+                    QR ทั้งงาน
+                  </button>
+                )}
+                {!e.archivedAt && (
                   <button className="txt small" onClick={() => copyAlbum(e)}>
                     คัดลอกลิงก์อัลบั้ม
                   </button>
@@ -120,6 +127,7 @@ export function EventsPane(props: {
           }}
         />
       )}
+      {sign && <EventSign event={sign} onClose={() => setSign(null)} />}
       {removing && (
         <Dialog title={`ลบ ${removing.name}`} onClose={() => setRemoving(null)}>
           <div className="stack">

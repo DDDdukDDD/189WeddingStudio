@@ -8,8 +8,11 @@ export interface Album extends EventLook {
   id: string;
   coverUrl?: string | null;
   folders?: string[];
-  items: Array<{ uuid: string; stripUrl: string; folder?: string }>;
+  items: Array<{ uuid: string; stripUrl: string; folder?: string; thumb?: boolean }>;
 }
+
+/** Photos straight from the camera have a small copy, so a wall of hundreds opens quickly. */
+const smallUrl = (x: Album["items"][number]) => (x.thumb ? x.stripUrl.replace(/\.jpg$/, "_t.jpg") : x.stripUrl);
 
 export const albumUrl = (r2: string, eventId: string) =>
   `${r2}/albums/${encodeURIComponent(eventId)}.json?t=${Math.floor(Date.now() / 30000)}`;
@@ -118,7 +121,7 @@ export function CloudAlbum({ r2PublicUrl, eventId }: { r2PublicUrl: string; even
               <div className="wallgrid">
                 {p.items.map((x) => (
                   <a key={x.uuid} href={`/p/${x.uuid}?from=album`}>
-                    <img src={x.stripUrl} onLoad={markWide} loading="lazy" decoding="async" alt={`ภาพ ${x.uuid.slice(0, 8)}${x.folder ? ` ช่วง${x.folder}` : ""}`} />
+                    <img src={smallUrl(x)} onLoad={x.thumb ? undefined : markWide} loading="lazy" decoding="async" alt={`ภาพ ${x.uuid.slice(0, 8)}${x.folder ? ` ช่วง${x.folder}` : ""}`} />
                   </a>
                 ))}
               </div>

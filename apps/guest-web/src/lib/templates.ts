@@ -32,10 +32,26 @@ export interface CloudTemplate {
   dpi: number;
   photosRequired: number;
   frameUrl: string;
+  /** The photo itself in its own shape: no frame, words or code on it. */
+  plain?: boolean;
   strips: StripSpec[];
 }
 
 export const CLOUD_TEMPLATES: CloudTemplate[] = [
+  {
+    id: "plain",
+    name: "ไม่มีกรอบ",
+    description: "รูปเต็มใบตามสัดส่วนจากกล้อง ไม่มีกรอบ ชื่อ หรือ QR บนรูป",
+    layoutMode: "postcard",
+    // The paper size when it is printed; the guest's file follows the photo.
+    canvasWidth: 1800,
+    canvasHeight: 1200,
+    dpi: 300,
+    photosRequired: 1,
+    frameUrl: "",
+    plain: true,
+    strips: [],
+  },
   {
     id: "postcard-signature",
     name: "รูปเดี่ยว 4×6",
@@ -141,5 +157,5 @@ export const CLOUD_TEMPLATES: CloudTemplate[] = [
 ];
 
 export function getCloudTemplate(id: string): CloudTemplate {
-  return CLOUD_TEMPLATES.find((t) => t.id === id) || CLOUD_TEMPLATES[0];
+  return CLOUD_TEMPLATES.find((t) => t.id === id) || CLOUD_TEMPLATES.find((t) => !t.plain)!;
 }

@@ -158,7 +158,8 @@ function drawSlotPhoto(
   at: SlotAdjustment,
   matteBg: string,
   filter: CloudPhotoFilter,
-  lab: CloudPhotoLab
+  lab: CloudPhotoLab,
+  glowScale = 1
 ) {
   ctx.fillStyle = matteBg;
   ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
@@ -182,7 +183,7 @@ function drawSlotPhoto(
 
   if (lab.softGlow > 0) {
     // Shrinking and enlarging is a blur that every browser supports.
-    const radius = Math.max(2, lab.softGlow / 5) * 1.6;
+    const radius = Math.max(2, lab.softGlow / 5) * 1.6 * glowScale;
     const small = newCanvas(width / radius, height / radius);
     small.ctx.imageSmoothingQuality = "high";
     small.ctx.drawImage(photo.canvas, 0, 0, small.canvas.width, small.canvas.height);
@@ -265,16 +266,36 @@ export interface CardInput {
   branding: CloudBranding;
 }
 
-export async function composeStripInBrowser(params: CardInput): Promise<{ printBlob: Blob; stripBlob: Blob; stripDataUrl: string }> {
-  const { print, strip } = await drawCard(params);
+export async function composeStripInBrowser(params: CardInput): Promise<{ printBlob: Blob; stripBlob: Blob; stripDataUrl: string; printWidth: number; printHeight: number }> {
+  const { print, strip } = params.template.plain ? await drawPlain(params) : await drawCard(params);
   const [printBlob, stripBlob] = await Promise.all([canvasToJpegBlob(print, 0.94), canvasToJpegBlob(strip, 0.92)]);
-  return { printBlob, stripBlob, stripDataUrl: strip.toDataURL("image/jpeg", 0.78) };
+  return { printBlob, stripBlob, stripDataUrl: strip.toDataURL("image/jpeg", 0.78), printWidth: print.width, printHeight: print.height };
 }
 
 /** The same card for the screen only, without making the files to send. */
 export async function previewCard(params: CardInput): Promise<string> {
-  const { strip } = await drawCard(params);
+  const { strip } = params.template.plain ? await drawPlain(params, 1400) : await drawCard(params);
   return strip.toDataURL("image/jpeg", 0.78);
+}
+
+/** The whole photo in its own shape. Colour and zoom still apply; nothing is written on it. */
+async function drawPlain(params: CardInput, maxEdge = Infinity): Promise<{ print: HTMLCanvasElement; strip: HTMLCanvasElement }> {
+  const { template, photoUrls, crops = [], filter, photoLab } = params;
+  const img = await loadImageUrl(photoUrls[0]);
+  const at = { ...(crops[0] || DEFAULT_CROP), fit: "cover" as const };
+  const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+  const strip = newCanvas(img.naturalWidth * scale, img.naturalHeight * scale);
+  const { width, height } = strip.canvas;
+  drawSlotPhoto(strip.ctx, img, { x: 0, y: 0, width, height }, at, "#FFFFFF", filter, photoLab, Math.min(width, height) / 1000);
+  if (maxEdge < Infinity) return { print: strip.canvas, strip: strip.canvas };
+
+  // Borderless paper is 6×4, so other shapes lose a little at the edges in print only.
+  const wide = width >= height;
+  const print = newCanvas(wide ? template.canvasWidth : template.canvasHeight, wide ? template.canvasHeight : template.canvasWidth);
+  const place = placePhoto(width, height, print.canvas.width, print.canvas.height, DEFAULT_CROP);
+  print.ctx.imageSmoothingQuality = "high";
+  print.ctx.drawImage(strip.canvas, place.x, place.y, place.width, place.height);
+  return { print: print.canvas, strip: strip.canvas };
 }
 
 async function drawCard(params: CardInput): Promise<{ print: HTMLCanvasElement; strip: HTMLCanvasElement }> {

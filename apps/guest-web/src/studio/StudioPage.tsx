@@ -11,6 +11,7 @@ import {
   type StudioEvent,
 } from "./api";
 import { EventsPane } from "./EventsPane";
+import { EventSign } from "./EventSign";
 import { Login } from "./Login";
 import { PhotosPane, type Look } from "./PhotosPane";
 import { prepSteps } from "./prep";
@@ -149,6 +150,54 @@ function Workspace(props: {
 
   const camera = useCameraFolder(event, photos.refresh);
   const [joining, setJoining] = useState(false);
+  const [sign, setSign] = useState(false);
+
+  // New photos are shared as they arrive; this sends the ones taken before the choice was made, or cut off.
+  const shareId = event?.shareAll ? event.id : "";
+  const waiting = Boolean(shareId) && photos.items.some((p) => !p.share);
+  const { change: changePhotos } = photos;
+  const { refresh: refreshStrips } = strips;
+  useEffect(() => {
+    if (!shareId) return;
+    let gone = false;
+    let timer = 0;
+    const send = async () => {
+      let next: string | null = null;
+      let count = 0;
+      try {
+        do {
+          const d: { shared: number; next: string | null } = await api(
+            `/events/${shareId}/share${next ? `?after=${encodeURIComponent(next)}` : ""}`,
+            "POST"
+          );
+          count += d.shared;
+          next = d.next;
+          if (!gone && count > 12) notify(`ส่งเข้าอัลบั้มแล้ว ${count} รูป`);
+        } while (next && !gone);
+        if (gone || !count) return;
+        changePhotos((p) => (p.share ? p : { ...p, share: "shown" }));
+        void refreshStrips();
+      } catch {
+        if (!gone) timer = window.setTimeout(() => void send(), 30_000);
+      }
+    };
+    void send();
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+  }, [shareId, waiting, changePhotos, refreshStrips, notify]);
+
+  const shareAll = async () => {
+    if (!event) return;
+    try {
+      await api(`/events/${event.id}`, "PATCH", { shareAll: true });
+      notify("เปิดแล้ว ทุกรูปที่ถ่ายจะขึ้นอัลบั้มเอง");
+      await loadEvents();
+    } catch (err) {
+      notify((err as Error).message);
+    }
+  };
 
   if (!events) return null;
   const attention = jobs.filter((j) => j.status === "failed" || j.status === "check").length;
@@ -314,10 +363,14 @@ function Workspace(props: {
               fromCamera: camera.sent,
               photos: photos.total,
               cards: strips.total,
+              shareAll: event.shareAll,
+              onShareAll: role === "owner" ? () => void shareAll() : undefined,
+              onSign: () => setSign(true),
               onCamera: () => setJoining(true),
               onStudio: () => go("photos"),
             }}
           />
+          {sign && <EventSign event={event} onClose={() => setSign(false)} />}
           {joining && <CameraDialog camera={camera} onClose={() => setJoining(false)} />}
         </PrepPane>
       )}

@@ -33,6 +33,7 @@ export function EventForm({
     templateId: event?.templateId || "postcard-signature",
     themeAccent: (event?.themeAccent || ACCENTS[0]).toLowerCase(),
     watermarkEnabled: event?.watermarkEnabled ?? true,
+    shareAll: event?.shareAll ?? false,
     keep: event ? "" : "30",
   });
   const [error, setError] = useState("");
@@ -120,6 +121,26 @@ export function EventForm({
           </p>
         )}
         <label className="field">
+          แขกเห็นรูปไหนในอัลบั้ม
+          <select
+            id="event-share"
+            value={f.shareAll ? "all" : ""}
+            onChange={(e) => setF({ ...f, shareAll: e.target.value === "all" })}
+          >
+            <option value="">เฉพาะรูปที่กดสร้าง QR</option>
+            <option value="all">ทุกรูปที่ถ่าย ขึ้นเองทันที</option>
+          </select>
+        </label>
+        {f.shareAll ? (
+          <p className="small mute">
+            แขกสแกน QR เดียวทั้งงาน และจะเห็นรูปของทุกคน รวมรูปที่ยังไม่ได้คัด ซ่อนทีละรูปได้ใน Studio
+          </p>
+        ) : (
+          event?.shareAll && (
+            <p className="small mute">รูปใหม่จะไม่ขึ้นเองแล้ว ส่วนรูปที่ขึ้นไปก่อนหน้านี้ แขกยังเห็นอยู่</p>
+          )
+        )}
+        <label className="field">
           ข้อความขอบคุณบนการ์ด
           <input {...text("footerText", 100)} />
         </label>
@@ -150,7 +171,7 @@ export function EventForm({
             checked={f.watermarkEnabled}
             onChange={(e) => setF({ ...f, watermarkEnabled: e.target.checked })}
           />
-          ใส่เครดิตใต้รูปที่แขกโหลด
+          ใส่เครดิตใต้การ์ดที่แขกโหลด (แบบไม่มีกรอบจะไม่ใส่)
         </label>
         <div className="field">
           สีประจำงานบนหน้าแขก

@@ -12,6 +12,8 @@ export interface StudioEvent {
   folders: string[];
   /** The part of the day new photos are filed under; empty when they are not. */
   activeFolder: string;
+  /** Every photo taken goes to the guest album by itself. */
+  shareAll: boolean;
   title: string;
   subtitle: string;
   footerText: string;
@@ -35,12 +37,16 @@ export interface Photo {
   thumbUrl: string;
   width?: number;
   height?: number;
+  /** Whether guests see this photo as taken: in the album, hidden by the team, or never shared. */
+  share: "shown" | "hidden" | "";
 }
 
 export interface Strip {
   id: string;
   uuid: string;
   stripUrl: string;
+  /** A small copy, for photos shared as taken. */
+  thumbUrl?: string;
   guestUrl: string;
   printStatus: string;
 }

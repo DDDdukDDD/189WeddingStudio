@@ -280,3 +280,106 @@ test("photos can be searched by file name and read from the oldest, page by page
   assert.equal(ids.length, 300);
   assert.deepEqual(ids, [...ids].sort());
 });
+
+const albumItems = (open: any, id: string) => JSON.parse(String(open.files.get(`albums/${id}.json`)!.bytes)).items;
+const publicPhotos = (open: any) => [...open.files.keys()].filter((k: string) => /^(strips|meta)\//.test(k));
+
+test("photos reach the guest album by themselves only when the owner asks for it", async () => {
+  const { owner, login, bridge, call, open, a } = await twoCouples();
+  await owner("POST", `/events/${a.id}/photos`, photoForm());
+  assert.equal(albumItems(open, a.id).length, 0);
+  assert.deepEqual(publicPhotos(open), []);
+
+  const staff = await login("staff-pin");
+  assert.equal((await staff("PATCH", `/events/${a.id}`, { shareAll: true })).status, 403);
+  assert.equal((await owner("PATCH", `/events/${a.id}`, { shareAll: true })).data.event.shareAll, true);
+  // Photos taken before the switch follow, once each.
+  assert.equal((await staff("POST", `/events/${a.id}/share`)).data.shared, 1);
+  assert.equal((await staff("POST", `/events/${a.id}/share`)).data.shared, 0);
+
+  await owner("POST", `/events/${a.id}/photos`, photoForm());
+  const fd = photoForm("Backdrop");
+  fd.append("eventId", a.id);
+  await bridge("POST", "/bridge/photos", fd);
+  const items = albumItems(open, a.id);
+  assert.equal(items.length, 3);
+  assert.equal(new Set(items.map((x: any) => x.uuid)).size, 3);
+  for (const x of items) {
+    assert.equal(x.thumb, true);
+    assert.equal(open.files.has(`strips/${x.uuid}.jpg`) && open.files.has(`strips/${x.uuid}_t.jpg`), true);
+    assert.equal((await call("GET", `/public/photo/${x.uuid}`)).data.eventId, a.id);
+  }
+  // Adding a part of the day keeps the choice; the originals stay private.
+  await owner("POST", `/events/${a.id}/sections`, { action: "add", name: "งานเย็น" });
+  assert.equal((await owner("GET", "/events")).data.events.find((e: any) => e.id === a.id).shareAll, true);
+  assert.equal([...open.files.keys()].some((k) => k.startsWith("private/")), false);
+
+  await owner("PATCH", `/events/${a.id}`, { shareAll: false });
+  await owner("POST", `/events/${a.id}/photos`, photoForm());
+  assert.equal(albumItems(open, a.id).length, 3);
+});
+
+test("a hidden photo leaves the album and its link, and can come back", async () => {
+  const { owner, login, call, open, a } = await twoCouples();
+  await owner("PATCH", `/events/${a.id}`, { shareAll: true });
+  const photo = (await owner("POST", `/events/${a.id}/photos`, photoForm())).data.photo;
+  const uuid = albumItems(open, a.id)[0].uuid;
+  const state = async () => (await owner("GET", `/events/${a.id}/photos`)).data.photos[0].share;
+  assert.equal(await state(), "shown");
+
+  const staff = await login("staff-pin");
+  assert.equal((await call("POST", `/photos/${photo.id}/share`, { on: false })).status, 401);
+  assert.equal((await staff("POST", `/photos/${photo.id}/share`, { on: false })).status, 200);
+  assert.equal(await state(), "hidden");
+  assert.deepEqual(publicPhotos(open), []);
+  assert.equal(albumItems(open, a.id).length, 0);
+  assert.equal((await call("GET", `/public/photo/${uuid}`)).status, 410);
+  // Sending the rest of the photos again does not undo it.
+  await staff("POST", `/events/${a.id}/share`);
+  assert.equal(await state(), "hidden");
+
+  await staff("POST", `/photos/${photo.id}/share`, { on: true });
+  assert.equal(await state(), "shown");
+  assert.equal(albumItems(open, a.id)[0].uuid, uuid);
+  assert.equal(publicPhotos(open).length, 3);
+
+  await owner("POST", `/events/${a.id}/sections`, { action: "add", name: "งานเย็น" });
+  await owner("POST", `/events/${a.id}/photos/move`, { ids: [photo.id], folder: "งานเย็น" });
+  assert.equal(albumItems(open, a.id)[0].folder, "งานเย็น");
+
+  await owner("DELETE", `/photos/${photo.id}`);
+  assert.deepEqual(publicPhotos(open), []);
+  assert.equal(albumItems(open, a.id).length, 0);
+  assert.equal((await call("GET", `/public/photo/${uuid}`)).status, 410);
+});
+
+test("deleting or expiring an event also removes the photos guests saw", async () => {
+  for (const how of ["delete", "expire"]) {
+    const { owner, open, secret, sqlite, a, b } = await twoCouples();
+    await owner("PATCH", `/events/${a.id}`, { shareAll: true });
+    for (let i = 0; i < 2; i++) await owner("POST", `/events/${a.id}/photos`, photoForm());
+    // One copy was cut off half way.
+    sqlite.exec("UPDATE strips SET deleted_at = 'pending' WHERE rowid = 1");
+    if (how === "delete") await owner("DELETE", `/events/${a.id}`);
+    else {
+      sqlite.prepare("UPDATE events SET expires_at = '2020-01-01' WHERE id = ?").run(a.id);
+      await owner("GET", "/events");
+    }
+    assert.deepEqual([...open.files.keys()], [`albums/${b.id}.json`], how);
+    assert.equal(secret!.files.size, 0, how);
+  }
+});
+
+test("more photos than fit in one go are all shared", async () => {
+  const { owner, open, a } = await twoCouples();
+  for (let i = 0; i < 27; i++) await owner("POST", `/events/${a.id}/photos`, photoForm());
+  await owner("PATCH", `/events/${a.id}`, { shareAll: true });
+  let next: string | null = null;
+  let calls = 0;
+  do {
+    next = (await owner("POST", `/events/${a.id}/share${next ? `?after=${encodeURIComponent(next)}` : ""}`)).data.next;
+    calls++;
+  } while (next && calls < 9);
+  assert.equal(calls, 3);
+  assert.equal(albumItems(open, a.id).length, 27);
+});

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_CROP, type SlotAdjustment } from "../../../../packages/shared/src/crop";
 import { DEFAULT_CLOUD_LAB, type CloudPhotoFilter, type CloudPhotoLab } from "../lib/canvasComposer";
-import { CLOUD_TEMPLATES } from "../lib/templates";
+import { CLOUD_TEMPLATES, getCloudTemplate } from "../lib/templates";
 import type { Photo } from "./api";
 import { FrameChoices } from "./FrameChoices";
 import { Slider } from "./Slider";
@@ -16,7 +16,14 @@ const SLIDERS = [
   ["skin", "ผิวเนียน", 100],
 ] as const;
 
-const FRAMES = CLOUD_TEMPLATES.map((t) => ({ ...t, art: t.frameUrl.replace("frame.png", "thumb.webp") }));
+/** With no frame, the choice has the shape of the photo in use. */
+const frames = (photo?: Photo) =>
+  CLOUD_TEMPLATES.map((t) => {
+    if (!t.plain) return { ...t, art: t.frameUrl.replace("frame.png", "thumb.webp") };
+    const width = photo?.width || 3;
+    const height = photo?.height || 2;
+    return { ...t, art: "", canvasWidth: width, canvasHeight: height, strips: [{ photoSlots: [{ x: 0, y: 0, width, height }] }] };
+  });
 
 const AXES = [
   ["zoom", "ซูม", 1, 2.2],
@@ -69,11 +76,13 @@ export function CardTools(props: {
     () => props.picked.map((p) => ({ src: p.thumbUrl, at: props.crops[p.id] })),
     [props.picked, props.crops]
   );
+  const choices = useMemo(() => frames(props.picked[0]), [props.picked]);
+  const { plain } = getCloudTemplate(props.templateId);
   const untouched = props.tone === "original" && SLIDERS.every(([k]) => !lab[k]);
 
   const frame = (
     <FrameChoices
-      frames={FRAMES}
+      frames={choices}
       value={props.templateId}
       onChange={props.onTemplate}
       photos={cardPhotos}
@@ -87,14 +96,14 @@ export function CardTools(props: {
   ) : (
     <>
       <div className="row">
-        <div className="opts" role="group" aria-label="การวางรูป">
+        {plain ? <span className="mute">รูปเต็มใบ ซูมเพื่อตัดขอบได้</span> : <div className="opts" role="group" aria-label="การวางรูป">
           <button aria-pressed={fit === "cover"} onClick={() => props.onFit("cover")}>
             เต็มกรอบ
           </button>
           <button aria-pressed={fit === "contain"} onClick={() => props.onFit("contain")}>
             เห็นครบทั้งรูป
           </button>
-        </div>
+        </div>}
         {photo && props.canEditEvent && (
           <div className="links">
             <button className="txt small" onClick={() => void props.onPhoto("cover", photo)}>
@@ -109,7 +118,7 @@ export function CardTools(props: {
           </div>
         )}
       </div>
-      {fit === "cover" && (
+      {(plain || fit === "cover") && (
         <div>
           {props.picked.length > 1 && (
             <div className="opts" role="group" aria-label="รูปที่จะเลื่อน">
@@ -184,7 +193,9 @@ export function CardTools(props: {
     </>
   );
 
-  const text = (
+  const text = plain ? (
+    <p className="mute">แบบไม่มีกรอบจะไม่มีข้อความบนรูป ชื่อบ่าวสาวยังอยู่บนหน้าที่แขกเปิด</p>
+  ) : (
     <>
       <div className="two">
         <label className="field">

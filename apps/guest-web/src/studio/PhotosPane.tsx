@@ -18,6 +18,7 @@ import {
 } from "./api";
 import { CameraDialog, type CameraFolder } from "./CameraFolder";
 import { CardTools } from "./CardTools";
+import { EventSign } from "./EventSign";
 import { FadeImage } from "./FadeImage";
 import { Icon } from "./Icon";
 import { usePhotoKeys } from "./keys";
@@ -74,6 +75,8 @@ export function PhotosPane(props: {
   const [comparing, setComparing] = useState(false);
   const [finding, setFinding] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [sign, setSign] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [failed, setFailed] = useState<File[]>([]);
   const [moving, setMoving] = useState<string[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -82,6 +85,13 @@ export function PhotosPane(props: {
   const template = useMemo(() => getCloudTemplate(templateId), [templateId]);
   const need = template.photosRequired;
   const canPrint = printer.online;
+  const first = picked[0];
+  // The list knows best whether guests see it; the picked copy may be older.
+  const last = picked[picked.length - 1];
+  const chosen = last && (photos.items.find((p) => p.id === last.id) ?? last);
+  const wide = template.plain
+    ? (first?.width || 3) > (first?.height || 2)
+    : template.layoutMode === "postcard" && template.canvasWidth > template.canvasHeight;
 
   // Edits made on the events screen reach the card.
   useEffect(() => {
@@ -223,8 +233,8 @@ export function PhotosPane(props: {
         fd.append("filter", tone);
         fd.append("printNow", String(print && canPrint));
         fd.append("copies", String(copies));
-        fd.append("widthPx", String(template.canvasWidth));
-        fd.append("heightPx", String(template.canvasHeight));
+        fd.append("widthPx", String(card.printWidth));
+        fd.append("heightPx", String(card.printHeight));
         fd.append("strip", card.stripBlob, `strip_${uuid}.jpg`);
         fd.append("print", card.printBlob, `print_${uuid}.jpg`);
         try {
@@ -278,6 +288,19 @@ export function PhotosPane(props: {
     void upload(files);
   };
 
+  const show = async (p: Photo, on: boolean) => {
+    setSharing(true);
+    try {
+      const d = await api(`/photos/${p.id}/share`, "POST", { on });
+      refile((x) => (x.id === p.id ? { ...x, share: d.share } : x));
+      notify(on ? "แขกเห็นรูปนี้แล้ว" : "ซ่อนแล้ว รูปจะหายจากอัลบั้มภายในราวหนึ่งนาที");
+    } catch (err) {
+      notify((err as Error).message);
+    } finally {
+      setSharing(false);
+    }
+  };
+
   const ownerAct = async (what: "cover" | "delete", p: Photo) => {
     try {
       if (what === "cover") {
@@ -322,6 +345,12 @@ export function PhotosPane(props: {
           onMove={movePhotos}
         >
           <div className="tools">
+            {event.shareAll && (
+              <button className="ico" onClick={() => setSign(true)}>
+                <Icon name="qr" />
+                <span className="wordy">QR ทั้งงาน</span>
+              </button>
+            )}
             {need > 1 && photos.items.length >= need && !look.q && !look.oldest && (
               <button className="ico" onClick={() => setPicked(photos.items.slice(0, need))}>
                 <Icon name="latest" />
@@ -388,6 +417,7 @@ export function PhotosPane(props: {
           />
         </Sections>
         {joining && <CameraDialog camera={props.camera} onClose={() => setJoining(false)} />}
+        {sign && <EventSign event={event} onClose={() => setSign(false)} />}
         {finding && (
           <div className="find">
             <input
@@ -416,8 +446,14 @@ export function PhotosPane(props: {
                 ? moving.indexOf(p.id)
                 : picked.findIndex((x) => x.id === p.id);
               return (
-                <button aria-pressed={at >= 0} aria-label={p.filename} onClick={() => toggle(p)}>
+                <button
+                  className={p.share === "hidden" ? "hid" : undefined}
+                  aria-pressed={at >= 0}
+                  aria-label={p.share === "hidden" ? `${p.filename} ซ่อนจากแขก` : p.filename}
+                  onClick={() => toggle(p)}
+                >
                   <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" onLoad={onLoad} />
+                  {p.share === "hidden" && <i className="off">ซ่อน</i>}
                   {at >= 0 && <i className="pin">{!moving && need > 1 ? at + 1 : "✓"}</i>}
                 </button>
               );
@@ -458,7 +494,7 @@ export function PhotosPane(props: {
         )}
       </section>
 
-      <section className={template.layoutMode === "postcard" && template.canvasWidth > template.canvasHeight ? "make wide" : "make"} aria-label="การ์ด">
+      <section className={wide ? "make wide" : "make"} aria-label="การ์ด">
         <div className="sheet">
           <UndoButtons {...history} />
           {previewError ? (
@@ -492,6 +528,18 @@ export function PhotosPane(props: {
           onPhoto={ownerAct}
         />
         <div className="foot">
+          {chosen && (event.shareAll || chosen.share) && (
+            <div className="row small">
+              <span className="mute" role="status">
+                {chosen.share === "shown" ? "แขกเห็นรูปนี้ในอัลบั้มแล้ว" : chosen.share === "hidden" ? "ซ่อนอยู่ แขกไม่เห็นรูปนี้" : "กำลังส่งเข้าอัลบั้ม"}
+              </span>
+              {chosen.share && (
+                <button className="txt small" disabled={sharing} onClick={() => void show(chosen, chosen.share === "hidden")}>
+                  {chosen.share === "shown" ? "ซ่อนจากแขก" : "ให้แขกเห็น"}
+                </button>
+              )}
+            </div>
+          )}
           {picked.length > 0 && missing > 0 && (
             <p className="small mute">
               เลือกแล้ว {picked.length} จาก {need} รูป ช่องที่เหลือจะใช้รูปซ้ำ

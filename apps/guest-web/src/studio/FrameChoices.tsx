@@ -13,8 +13,8 @@ export interface FrameChoice {
   name: string;
   canvasWidth: number;
   canvasHeight: number;
-  strips: Array<{ photoSlots: Box[]; qrSlot: Box; textArea?: Box & { coverBg?: string } }>;
-  /** The frame picture, see-through where photos go. */
+  strips: Array<{ photoSlots: Box[]; qrSlot?: Box; textArea?: Box & { coverBg?: string } }>;
+  /** The frame picture, see-through where photos go. Empty when there is no frame. */
   art: string;
 }
 
@@ -61,7 +61,7 @@ export function FrameChoices(props: {
                     );
                   })
                 )}
-                <img className="art" src={f.art} alt="" />
+                {f.art && <img className="art" src={f.art} alt="" />}
                 {f.strips.map((s, n) => (
                   <Fragment key={n}>
                     {s.textArea && (
@@ -76,7 +76,7 @@ export function FrameChoices(props: {
                         {props.title}
                       </span>
                     )}
-                    <span className="code" style={place(s.qrSlot)} />
+                    {s.qrSlot && <span className="code" style={place(s.qrSlot)} />}
                   </Fragment>
                 ))}
               </span>

@@ -78,7 +78,7 @@ export function SentPane(props: {
       <h2>ส่งแล้ว{strips.total ? ` ${strips.total} ภาพ` : ""}</h2>
       {strips.loaded && strips.items.length === 0 && (
         <p className="mute">
-          ภาพที่สร้าง QR แล้วจะอยู่ที่นี่ แตะเพื่อเปิด QR ให้แขกสแกนอีกครั้ง
+          ภาพที่แขกเห็นแล้วจะอยู่ที่นี่ แตะเพื่อเปิด QR ของภาพนั้นให้แขกสแกน
         </p>
       )}
       <div className="wallgrid" style={{ paddingInline: 0 }}>
@@ -88,8 +88,8 @@ export function SentPane(props: {
             onClick={() => props.onOpen({ uuid: s.uuid, guestUrl: s.guestUrl, image: s.stripUrl })}
           >
             <img
-              src={s.stripUrl}
-              onLoad={markWide}
+              src={s.thumbUrl || s.stripUrl}
+              onLoad={s.thumbUrl ? undefined : markWide}
               alt={`เปิด QR ของภาพ ${s.uuid}`}
               loading="lazy"
               decoding="async"

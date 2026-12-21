@@ -62,9 +62,15 @@ export function prepSteps(
         },
         {
           id: "card",
-          title: "ทำการ์ดหนึ่งใบ",
+          title: event.shareAll ? "รูปขึ้นอัลบั้มเอง" : "ทำการ์ดหนึ่งใบ",
           done: (event.stripCount || 0) > 0,
-          detail: event.stripCount ? `ทำแล้ว ${event.stripCount} ใบ` : "แตะรูปใน Studio แล้วกดสร้าง QR",
+          detail: event.shareAll
+            ? event.stripCount
+              ? `แขกเห็นแล้ว ${event.stripCount} รูป`
+              : "ถ่ายหนึ่งรูป รูปจะขึ้นอัลบั้มให้เอง"
+            : event.stripCount
+            ? `ทำแล้ว ${event.stripCount} ใบ`
+            : "แตะรูปใน Studio แล้วกดสร้าง QR",
           action: { label: "ไป Studio", onClick: () => go("photos") },
         },
         { id: "scan", title: "สแกนด้วยเน็ตมือถือ", detail: "ปิด Wi-Fi ก่อนสแกน แล้วลองบันทึกรูปลงเครื่อง" },

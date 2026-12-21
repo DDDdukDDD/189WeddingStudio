@@ -46,6 +46,8 @@ interface Env {
   STAFF_PIN?: string;
   BRIDGE_KEY?: string;
   R2_PUBLIC_URL?: string;
+  /** Files shipped with the site, bound by Cloudflare Pages itself. */
+  ASSETS?: { fetch: (req: Request) => Promise<Response> };
   VITE_R2_PUBLIC_URL?: string;
 }
 
@@ -136,8 +138,9 @@ function r2Base(env: Env): string {
 
 const MAX_FOLDERS = 16;
 
-// folders_json is a plain list, or { list, into } once new photos have been pointed at one part of the day.
-function readFolders(jsonStr: string | null | undefined): { list: string[]; into: string } {
+// folders_json is a plain list, or { list, into, all } once new photos have been pointed at one part of the
+// day (into) or every photo taken goes to the guest album (all).
+function readFolders(jsonStr: string | null | undefined): { list: string[]; into: string; all: boolean } {
   try {
     const raw = JSON.parse(jsonStr || "[]");
     const list = (Array.isArray(raw) ? raw : raw?.list || [])
@@ -145,12 +148,13 @@ function readFolders(jsonStr: string | null | undefined): { list: string[]; into
       .filter(Boolean)
       .slice(0, 20) as string[];
     const into = Array.isArray(raw) ? "" : String(raw?.into || "");
-    return { list, into: list.includes(into) ? into : "" };
+    return { list, into: list.includes(into) ? into : "", all: raw?.all === true };
   } catch {}
-  return { list: [], into: "" };
+  return { list: [], into: "", all: false };
 }
 
-const writeFolders = (list: string[], into: string) => JSON.stringify(into ? { list, into } : list);
+const writeFolders = (list: string[], into: string, all: boolean) =>
+  JSON.stringify(into || all ? { list, into, all } : list);
 
 const folderName = (value: unknown) => String(value ?? "").trim().slice(0, 40);
 
@@ -179,6 +183,7 @@ function mapEvent(row: any, env: Env) {
     templateId: row.template_id || "postcard-signature",
     folders: readFolders(row.folders_json).list,
     activeFolder: readFolders(row.folders_json).into,
+    shareAll: readFolders(row.folders_json).all,
     showCustomText: Boolean(row.show_custom_text),
     title: row.title || row.name,
     subtitle: row.subtitle || row.date_text || "",
@@ -227,10 +232,10 @@ async function syncAlbumToR2(env: Env, eventId: string): Promise<void> {
   const pub = r2Base(env);
 
   const stripsRes = await env.DB.prepare(
-    `SELECT uuid, folder, created_at FROM strips WHERE event_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ${MAX_ALBUM_ITEMS}`,
+    `SELECT id, uuid, folder, created_at FROM strips WHERE event_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ${MAX_ALBUM_ITEMS}`,
   )
     .bind(eventId)
-    .all<{ uuid: string; folder: string; created_at: string }>();
+    .all<{ id: string; uuid: string; folder: string; created_at: string }>();
   const rows = stripsRes.results || [];
 
   const folders = Array.from(
@@ -252,6 +257,8 @@ async function syncAlbumToR2(env: Env, eventId: string): Promise<void> {
     items: rows.map((r) => ({
       uuid: r.uuid,
       stripUrl: pub ? `${pub}/strips/${r.uuid}.jpg` : `/strips/${r.uuid}.jpg`,
+      // Straight from the camera: the album shows the small copy next to it.
+      ...(isSharedPhoto(r.id) && { thumb: true }),
       folder: r.folder || "",
       createdAt: r.created_at,
     })),
@@ -287,6 +294,110 @@ async function deleteKeys(env: Env, keys: string[]): Promise<void> {
   }
 }
 
+/** What the guest page shows around one picture. */
+async function writeMeta(env: Env, evt: ReturnType<typeof mapEvent>, uuid: string, folder: string): Promise<void> {
+  const metaJson = JSON.stringify({
+    uuid,
+    eventId: evt.id,
+    title: evt.showCustomText && evt.title ? evt.title : evt.name,
+    dateText: evt.dateText,
+    studioCredit: evt.studioCredit,
+    themeAccent: evt.themeAccent,
+    logoUrl: evt.logoUrl,
+    pdpaEnabled: evt.pdpaEnabled,
+    expiresAt: evt.expiresAt,
+    folder,
+  });
+  await env.R2!.put(`meta/${uuid}.json`, metaJson, {
+    httpMetadata: {
+      contentType: "application/json; charset=utf-8",
+      cacheControl: "public, max-age=3600",
+    },
+  });
+}
+
+// ---- Photos the guests see as taken. Each has one strips row, "str-<photo id>":
+// deleted_at NULL = in the album, "pending" = on its way, a time = hidden by the team, no row = never shared.
+const sharedId = (photoId: string) => `str-${photoId}`;
+const isSharedPhoto = (stripId: string) => stripId.startsWith("str-ph-");
+const sharedKeys = (uuid: string) => [`strips/${uuid}.jpg`, `strips/${uuid}_t.jpg`, `meta/${uuid}.json`];
+const SHARE_BATCH = 12;
+
+async function readPhoto(env: Env, key: string, origin: string) {
+  if (key.startsWith("static:")) {
+    const req = new Request(origin + key.slice("static:".length));
+    const res = await (env.ASSETS ? env.ASSETS.fetch(req) : fetch(req));
+    return res.ok ? { bytes: await res.arrayBuffer(), type: "image/jpeg" } : null;
+  }
+  const obj = await getPrivate(env, key);
+  return obj && { bytes: await obj.arrayBuffer(), type: obj.httpMetadata?.contentType || "image/jpeg" };
+}
+
+/** Puts one photo in front of the guests. Safe to repeat; leaves a photo alone once the team has hidden it. */
+async function sharePhoto(env: Env, evt: ReturnType<typeof mapEvent>, photo: any, origin: string): Promise<boolean> {
+  const db = env.DB!;
+  const id = sharedId(photo.id);
+  const [full, small] = await Promise.all([
+    readPhoto(env, photo.r2_key, origin),
+    readPhoto(env, photo.thumb_key, origin),
+  ]);
+  if (!full) return false;
+  // The row comes first, so a half-finished copy is found again and never left behind.
+  const fresh = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO strips (id, uuid, event_id, template_id, folder, strip_r2_key, meta_r2_key, strip_bytes, filter, created_at, deleted_at)
+       VALUES (?, ?, ?, 'plain', ?, ?, ?, ?, 'original', ?, 'pending')`,
+    )
+    .bind(
+      id,
+      fresh,
+      evt.id,
+      photo.folder || "",
+      `strips/${fresh}.jpg`,
+      `meta/${fresh}.json`,
+      full.bytes.byteLength + (small?.bytes.byteLength || 0),
+      photo.created_at,
+    )
+    .run();
+  const row = await db
+    .prepare(`SELECT uuid FROM strips WHERE id = ? AND deleted_at = 'pending'`)
+    .bind(id)
+    .first<{ uuid: string }>();
+  if (!row) return true;
+  const put = (key: string, file: { bytes: ArrayBuffer; type: string }) =>
+    env.R2!.put(key, file.bytes, {
+      httpMetadata: { contentType: file.type, cacheControl: "public, max-age=86400" },
+    });
+  await Promise.all([
+    put(`strips/${row.uuid}.jpg`, full),
+    put(`strips/${row.uuid}_t.jpg`, small || full),
+    writeMeta(env, evt, row.uuid, photo.folder || ""),
+  ]);
+  await db.prepare(`UPDATE strips SET deleted_at = NULL WHERE id = ? AND deleted_at = 'pending'`).bind(id).run();
+  // Hidden or deleted while the copy was being made: take it back.
+  const kept = await db
+    .prepare(`SELECT id FROM strips WHERE id = ? AND deleted_at IS NULL`)
+    .bind(id)
+    .first();
+  if (!kept) await deleteKeys(env, sharedKeys(row.uuid));
+  return true;
+}
+
+/** For a photo that has just arrived. A failure here must not fail the upload: Studio sends the rest again. */
+async function shareNewPhoto(env: Env, eventId: string, photoId: string, origin: string): Promise<void> {
+  try {
+    const evt = await env.DB!.prepare(`SELECT * FROM events WHERE id = ?`).bind(eventId).first<any>();
+    if (!evt || evt.archived_at || !readFolders(evt.folders_json).all) return;
+    const photo = await env.DB!.prepare(`SELECT * FROM source_photos WHERE id = ?`).bind(photoId).first<any>();
+    if (!photo) return;
+    await sharePhoto(env, mapEvent(evt, env), photo, origin);
+    await syncAlbumToR2(env, eventId);
+  } catch (err) {
+    console.error("[PagesAPI] share", err);
+  }
+}
+
 interface PurgeCounts {
   photos: number;
   strips: number;
@@ -311,7 +422,7 @@ async function purgeEventFiles(env: Env, eventId: string, dryRun = false): Promi
     (
       await db
         .prepare(
-          `SELECT id, strip_r2_key, print_r2_key, meta_r2_key, strip_bytes, print_bytes FROM strips WHERE event_id = ? AND deleted_at IS NULL`,
+          `SELECT id, uuid, strip_r2_key, print_r2_key, meta_r2_key, strip_bytes, print_bytes FROM strips WHERE event_id = ? AND (deleted_at IS NULL OR deleted_at = 'pending')`,
         )
         .bind(eventId)
         .all<any>()
@@ -332,6 +443,7 @@ async function purgeEventFiles(env: Env, eventId: string, dryRun = false): Promi
   for (const s of strips) {
     // Old demo rows borrowed another event's files; never delete those.
     if (String(s.id).startsWith("str-demo-")) continue;
+    if (isSharedPhoto(String(s.id))) keys.push(...sharedKeys(s.uuid));
     add(s.strip_r2_key);
     add(s.print_r2_key);
     add(s.meta_r2_key);
@@ -348,7 +460,7 @@ async function expireEvent(env: Env, eventId: string): Promise<PurgeCounts> {
   const t = nowIso();
   await env.DB!.prepare(`DELETE FROM source_photos WHERE event_id = ?`).bind(eventId).run();
   await env
-    .DB!.prepare(`UPDATE strips SET deleted_at = ? WHERE event_id = ? AND deleted_at IS NULL`)
+    .DB!.prepare(`UPDATE strips SET deleted_at = ? WHERE event_id = ? AND (deleted_at IS NULL OR deleted_at = 'pending')`)
     .bind(t, eventId)
     .run();
   await env.DB!.prepare(`DELETE FROM print_queue WHERE event_id = ?`).bind(eventId).run();
@@ -713,7 +825,7 @@ export async function onRequest(context: {
         if (folder && !parts.list.includes(folder)) {
           if (parts.list.length < MAX_FOLDERS) {
             await env.DB.prepare(`UPDATE events SET folders_json = ? WHERE id = ?`)
-              .bind(writeFolders([...parts.list, folder], parts.into), eventId)
+              .bind(writeFolders([...parts.list, folder], parts.into, parts.all), eventId)
               .run();
           } else folder = "";
         }
@@ -723,6 +835,7 @@ export async function onRequest(context: {
         )
           .bind(id, eventId, folder, fullKey, thumbKey, filename, fullBytes.length, nowIso())
           .run();
+        await shareNewPhoto(env, eventId, id, url.origin);
         return json({ ok: true, id });
       }
 
@@ -824,7 +937,7 @@ export async function onRequest(context: {
           studioCredit,
           themeAccent,
           templateId,
-          JSON.stringify(folders),
+          writeFolders(folders, "", body.shareAll === true),
           body.showCustomText === false ? 0 : 1,
           String(body.title || name)
             .trim()
@@ -867,6 +980,7 @@ export async function onRequest(context: {
         body.dateText !== undefined
           ? String(body.dateText).trim().slice(0, 40)
           : String(existing.date_text || "");
+      const parts = readFolders(existing.folders_json);
       // Moving the wedding moves the deletion day with it.
       const moved = dateText !== (existing.date_text || "") && !existing.archived_at;
       const expiresAt =
@@ -877,7 +991,7 @@ export async function onRequest(context: {
         `UPDATE events SET
            name = ?, date_text = ?, studio_credit = ?, theme_accent = ?,
            template_id = ?, title = ?, subtitle = ?, footer_text = ?,
-           watermark_enabled = ?, pdpa_enabled = ?, retention_days = ?, expires_at = ?,
+           watermark_enabled = ?, pdpa_enabled = ?, retention_days = ?, expires_at = ?, folders_json = ?,
            archived_at = CASE WHEN ? THEN NULL ELSE archived_at END
          WHERE id = ? AND studio_id = ?`,
       )
@@ -906,6 +1020,7 @@ export async function onRequest(context: {
           body.pdpaEnabled !== undefined ? (body.pdpaEnabled ? 1 : 0) : existing.pdpa_enabled,
           retentionDays,
           expiresAt,
+          typeof body.shareAll === "boolean" ? writeFolders(parts.list, parts.into, body.shareAll) : existing.folders_json,
           body.retentionDays !== undefined ? 1 : 0,
           id,
           session.studioId,
@@ -987,7 +1102,7 @@ export async function onRequest(context: {
       const action = String(body.action || "");
       const name = folderName(body.name);
       const to = folderName(body.to);
-      let { list, into } = readFolders(row.folders_json);
+      let { list, into, all } = readFolders(row.folders_json);
 
       if ((action === "rename" || action === "remove") && session.role !== "owner") {
         return json({ error: "เฉพาะเจ้าของที่เปลี่ยนชื่อหรือลบช่วงได้" }, 403);
@@ -1014,7 +1129,7 @@ export async function onRequest(context: {
         return json({ error: "คำสั่งไม่ถูกต้อง" }, 400);
       }
       await env.DB.prepare(`UPDATE events SET folders_json = ? WHERE id = ?`)
-        .bind(writeFolders(list, into), eventId)
+        .bind(writeFolders(list, into, all), eventId)
         .run();
       if (action === "rename" || action === "remove") {
         const next = action === "rename" ? to : "";
@@ -1046,7 +1161,75 @@ export async function onRequest(context: {
       )
         .bind(folder, eventId, JSON.stringify(ids))
         .run();
+      const shared = await env.DB.prepare(
+        `UPDATE strips SET folder = ? WHERE event_id = ? AND id IN (SELECT 'str-' || value FROM json_each(?))`,
+      )
+        .bind(folder, eventId, JSON.stringify(ids))
+        .run();
+      if (shared.meta?.changes) await syncAlbumToR2(env, eventId);
       return json({ moved: res.meta?.changes ?? 0 });
+    }
+
+    // -------- Photos the guests see without anyone making a card --------
+    const shareAllMatch = subPath.match(/^\/events\/([^/]+)\/share$/);
+    if (method === "POST" && shareAllMatch) {
+      const eventId = sanitizeId(shareAllMatch[1]);
+      const row = await env.DB.prepare(`SELECT * FROM events WHERE id = ? AND studio_id = ?`)
+        .bind(eventId, session.studioId)
+        .first<any>();
+      if (!row) return json({ error: "ไม่พบงานนี้" }, 404);
+      const evt = mapEvent(row, env);
+      if (!evt.shareAll || evt.archivedAt) return json({ shared: 0, left: 0 });
+      // Oldest first; a photo whose file cannot be read is stepped over with "after".
+      const after = parseBefore(url.searchParams.get("after"));
+      const res = await env.DB.prepare(
+        `SELECT p.* FROM source_photos p LEFT JOIN strips s ON s.id = 'str-' || p.id
+         WHERE p.event_id = ? AND (s.id IS NULL OR s.deleted_at = 'pending')${
+           after ? " AND (p.created_at > ? OR (p.created_at = ? AND p.id > ?))" : ""
+         } ORDER BY p.created_at, p.id LIMIT ${SHARE_BATCH}`,
+      )
+        .bind(eventId, ...(after ? [after[0], after[0], after[1]] : []))
+        .all<any>();
+      const rows = res.results || [];
+      for (let i = 0; i < rows.length; i += 3) {
+        await Promise.all(rows.slice(i, i + 3).map((p) => sharePhoto(env, evt, p, url.origin)));
+      }
+      if (rows.length) await syncAlbumToR2(env, eventId);
+      const last = rows.length === SHARE_BATCH ? rows[rows.length - 1] : null;
+      return json({ shared: rows.length, next: last ? `${last.created_at}|${last.id}` : null });
+    }
+
+    const sharePhotoMatch = subPath.match(/^\/photos\/([^/]+)\/share$/);
+    if (method === "POST" && sharePhotoMatch) {
+      const id = sanitizeId(sharePhotoMatch[1]);
+      const { on } = (await request.json().catch(() => ({}))) as { on?: unknown };
+      const photo = await env.DB.prepare(
+        `SELECT p.* FROM source_photos p JOIN events e ON e.id = p.event_id WHERE p.id = ? AND e.studio_id = ? AND e.archived_at IS NULL`,
+      )
+        .bind(id, session.studioId)
+        .first<any>();
+      if (!photo) return json({ error: "ไม่พบรูป" }, 404);
+      const strip = await env.DB.prepare(`SELECT uuid FROM strips WHERE id = ?`)
+        .bind(sharedId(id))
+        .first<{ uuid: string }>();
+      if (on === true) {
+        if (strip) {
+          await env.DB.prepare(`UPDATE strips SET deleted_at = 'pending' WHERE id = ? AND deleted_at IS NOT NULL`)
+            .bind(sharedId(id))
+            .run();
+        }
+        const evt = await env.DB.prepare(`SELECT * FROM events WHERE id = ?`).bind(photo.event_id).first<any>();
+        if (!(await sharePhoto(env, mapEvent(evt, env), photo, url.origin))) {
+          return json({ error: "เปิดไฟล์รูปนี้ไม่ได้ ลองเพิ่มรูปใหม่" }, 404);
+        }
+      } else if (strip) {
+        await env.DB.prepare(`UPDATE strips SET deleted_at = ? WHERE id = ?`).bind(nowIso(), sharedId(id)).run();
+        await deleteKeys(env, sharedKeys(strip.uuid));
+      } else {
+        return json({ error: "แขกยังไม่เห็นรูปนี้" }, 409);
+      }
+      await syncAlbumToR2(env, photo.event_id);
+      return json({ ok: true, share: on === true ? "shown" : "hidden" });
     }
 
     // -------- Source Photos --------
@@ -1065,7 +1248,8 @@ export async function onRequest(context: {
         .bind(...args)
         .first<{ n: number }>();
       const res = await env.DB.prepare(
-        `SELECT * FROM source_photos WHERE ${where}${
+        `SELECT *, (SELECT ifnull(s.deleted_at, 'shown') FROM strips s WHERE s.id = 'str-' || source_photos.id) AS share
+         FROM source_photos WHERE ${where}${
           before ? ` AND (created_at ${past} ? OR (created_at = ? AND id ${past} ?))` : ""
         } ORDER BY created_at ${way}, id ${way} LIMIT ${PAGE_SIZE}`,
       )
@@ -1085,6 +1269,7 @@ export async function onRequest(context: {
         url: privateKeyUrl(r.r2_key),
         thumbUrl: privateKeyUrl(r.thumb_key),
         createdAt: r.created_at,
+        share: !r.share || r.share === "pending" ? "" : r.share === "shown" ? "shown" : "hidden",
       }));
       return json({
         photos,
@@ -1155,6 +1340,7 @@ export async function onRequest(context: {
           nowIso(),
         )
         .run();
+      await shareNewPhoto(env, eventId, id, url.origin);
 
       return json(
         {
@@ -1181,14 +1367,21 @@ export async function onRequest(context: {
       if (session.role !== "owner") return json({ error: "เฉพาะ Owner เท่านั้นที่ลบรูปได้" }, 403);
       const id = sanitizeId(delPhotoMatch[1]);
       const row = await env.DB.prepare(
-        `SELECT p.r2_key, p.thumb_key FROM source_photos p JOIN events e ON e.id = p.event_id WHERE p.id = ? AND e.studio_id = ?`,
+        `SELECT p.r2_key, p.thumb_key, p.event_id, s.uuid FROM source_photos p JOIN events e ON e.id = p.event_id
+         LEFT JOIN strips s ON s.id = 'str-' || p.id WHERE p.id = ? AND e.studio_id = ?`,
       )
         .bind(id, session.studioId)
-        .first<{ r2_key: string; thumb_key: string }>();
+        .first<{ r2_key: string; thumb_key: string; event_id: string; uuid: string | null }>();
       if (!row) return json({ error: "ไม่พบรูป" }, 404);
+      if (row.uuid) {
+        // The row stays, marked deleted, so the guest's link says the photo is closed.
+        await env.DB.prepare(`UPDATE strips SET deleted_at = ? WHERE id = ?`).bind(nowIso(), sharedId(id)).run();
+      }
       const delKeys = [row.r2_key, row.thumb_key].filter((k) => k && !k.startsWith("static:"));
+      if (row.uuid) delKeys.push(...sharedKeys(row.uuid));
       if (delKeys.length > 0) await deleteKeys(env, delKeys);
       await env.DB.prepare(`DELETE FROM source_photos WHERE id = ?`).bind(id).run();
+      if (row.uuid) await syncAlbumToR2(env, row.event_id);
       return json({ ok: true });
     }
 
@@ -1228,6 +1421,7 @@ export async function onRequest(context: {
           folder: r.folder || "",
           filter: r.filter || "original",
           stripUrl: pub ? `${pub}/${r.strip_r2_key}` : "",
+          thumbUrl: pub && isSharedPhoto(r.id) ? `${pub}/strips/${r.uuid}_t.jpg` : "",
           guestUrl: `${url.origin}/p/${r.uuid}`,
           printStatus: r.print_status || "qr_only",
           createdAt: r.created_at,
@@ -1315,24 +1509,7 @@ export async function onRequest(context: {
           }
         }
 
-        const metaJson = JSON.stringify({
-          uuid,
-          eventId,
-          title: evt.showCustomText && evt.title ? evt.title : evt.name,
-          dateText: evt.dateText,
-          studioCredit: evt.studioCredit,
-          themeAccent: evt.themeAccent,
-          logoUrl: evt.logoUrl,
-          pdpaEnabled: evt.pdpaEnabled,
-          expiresAt: evt.expiresAt,
-          folder,
-        });
-        await env.R2.put(metaKey, metaJson, {
-          httpMetadata: {
-            contentType: "application/json; charset=utf-8",
-            cacheControl: "public, max-age=3600",
-          },
-        });
+        await writeMeta(env, evt, uuid, folder);
 
         await env.DB.prepare(
           `UPDATE strips SET print_r2_key = ?, print_bytes = ?, deleted_at = NULL WHERE id = ?`,
