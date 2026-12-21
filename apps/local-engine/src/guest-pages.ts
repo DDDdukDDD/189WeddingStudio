@@ -8,10 +8,10 @@ export function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-// Same look as the cloud guest pages. Fonts come from the network when there is one; the page works without.
+// Same look as the cloud guest pages. Fonts are served by this laptop, so they show without internet.
 const CSS = `
 *{box-sizing:border-box}body{margin:0;background:#fbf6ec;color:#2a2319;font:16px/1.6 "IBM Plex Sans Thai",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-h1,h2{font-family:"Cormorant Garamond","Noto Serif Thai",Georgia,serif;font-weight:400;line-height:1.2;margin:0;text-wrap:balance}h1{font-size:clamp(32px,8vw,54px)}h2{font-size:26px}
+h1,h2{font-family:"Cormorant Garamond","Thai Heading","Noto Serif Thai",Georgia,serif;font-weight:400;line-height:1.2;margin:0;text-wrap:balance}h1{font-size:clamp(32px,8vw,54px)}h2{font-size:26px}
 img{display:block;max-width:100%}a{color:inherit}.mute{color:#695d49}.small{font-size:14px}
 .go{display:flex;align-items:center;justify-content:center;width:100%;min-height:56px;background:#80602b;color:#fff;text-decoration:none;font-size:17px;font-weight:500;border:0;cursor:pointer}
 .links{display:flex;justify-content:center;gap:32px}.links a{min-height:44px;display:flex;align-items:center;text-underline-offset:5px}
@@ -28,7 +28,7 @@ nav{display:flex;gap:24px;overflow-x:auto;padding:10px max(5vw,16px);position:st
 
 function page(title: string, body: string): string {
   return `<!doctype html><html lang="th"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${escapeHtml(title)}</title>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=IBM+Plex+Sans+Thai:wght@400;500&family=Noto+Serif+Thai:wght@300;400&display=swap" rel="stylesheet"/>
+<link href="/fonts/fonts.css" rel="stylesheet"/>
 <style>${CSS}</style></head><body>${body}</body></html>`;
 }
 

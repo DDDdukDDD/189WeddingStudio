@@ -28,6 +28,22 @@ if errorlevel 1 (
   exit /b 1
 )
 
+rem The photo database has no ready-made file for other Node.js versions, so npm install would fail.
+node -e "process.exit([20,22,23].includes(+process.versions.node.split('.')[0])?0:1)"
+if errorlevel 1 (
+  echo [ERROR] This Node.js version does not work with this program yet:
+  node -v
+  echo Please uninstall it, then install Node.js 22 from:
+  echo https://nodejs.org/dist/v22.24.0/node-v22.24.0-x64.msi
+  echo Then double-click START_STUDIO.bat again.
+  echo.
+  echo No printer? You do not need this program. Open the website in Chrome:
+  echo https://189weddingstudio.pages.dev/start
+  echo.
+  pause
+  exit /b 1
+)
+
 if not exist ".env" (
   if exist ".env.example" (
     echo [SETUP] Copying .env.example to .env ...
@@ -59,6 +75,10 @@ if errorlevel 1 (
 )
 
 set "APPDIR=%CD%"
+
+rem Printed cards use the same fonts as the screen.
+set "PANGOCAIRO_BACKEND=fontconfig"
+set "FONTCONFIG_FILE=%APPDIR%\apps\local-engine\fonts\fonts.conf"
 
 echo [1/2] Starting Local Engine on port 3001 ...
 start "189 Wedding Studio Engine 3001" /D "%APPDIR%" cmd /k "node apps\local-engine\dist\server.js"

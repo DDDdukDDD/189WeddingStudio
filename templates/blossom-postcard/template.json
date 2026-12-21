@@ -1,0 +1,38 @@
+{
+  "id": "blossom-postcard",
+  "name": "ดอกไม้ชมพู 4×6",
+  "description": "ช่อกุหลาบและใบไม้ที่มุมรูป 1 รูปใหญ่",
+  "layoutMode": "postcard",
+  "canvasWidth": 1200,
+  "canvasHeight": 1800,
+  "dpi": 300,
+  "photosRequired": 1,
+  "frameFile": "frame.png",
+  "strips": [
+    {
+      "photoSlots": [
+        {
+          "x": 84,
+          "y": 84,
+          "width": 1032,
+          "height": 1290
+        }
+      ],
+      "qrSlot": {
+        "x": 950,
+        "y": 1540,
+        "width": 166,
+        "height": 166
+      },
+      "textArea": {
+        "x": 84,
+        "y": 1486,
+        "width": 800,
+        "height": 240,
+        "align": "left",
+        "coverBg": "#FCF5F2",
+        "noSample": true
+      }
+    }
+  ]
+}

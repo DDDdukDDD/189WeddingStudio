@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { applyMatrix, toneMatrix, type CloudPhotoLab } from "../src/lib/tone.ts";
 import { zip } from "../src/lib/zip.ts";
 import { DEFAULT_CROP, placePhoto } from "../../../packages/shared/src/crop.ts";
+import { TONES } from "../../../packages/shared/src/tone.ts";
 import { smoothSkin } from "../../../packages/shared/src/skin.ts";
 
 const none: CloudPhotoLab = { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0, skin: 0 };
@@ -17,6 +18,15 @@ test("black and white removes all colour and keeps opacity", () => {
   const [r, g, b, a] = run([200, 90, 40], "bw", none);
   assert.ok(r === g && g === b);
   assert.equal(a, 255);
+});
+test("every tone is different, and keeps skin looking like skin", () => {
+  const skin = TONES.map((t) => run([205, 160, 138], t.id, { ...none, contrast: 0.0002 }).slice(0, 3));
+  assert.equal(new Set(skin.map(String)).size, TONES.length);
+  for (const [i, [r, g, b]] of skin.entries()) {
+    if (TONES[i].id === "bw") continue;
+    assert.ok(r > g && g > b - 8, `${TONES[i].id} gave ${[r, g, b]}`);
+    assert.ok(r - b < 125 && r < 250, `${TONES[i].id} gave ${[r, g, b]}`);
+  }
 });
 test("warmth moves skin towards red, coolness towards blue", () => {
   const warm = run([180, 150, 130], "original", { ...none, warmth: 20 });

@@ -1,6 +1,6 @@
 {
   "id": "postcard-signature",
-  "name": "Signature Postcard 4×6",
+  "name": "รูปเดี่ยว 4×6",
   "description": "โปสต์การ์ดเดี่ยว 4×6 (1 รูปใหญ่) เหมาะกับภาพครอบครัวและ VIP",
   "layoutMode": "postcard",
   "canvasWidth": 1200,

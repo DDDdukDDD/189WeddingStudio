@@ -1,0 +1,38 @@
+{
+  "id": "couple-postcard",
+  "name": "บ่าวสาว 4×6",
+  "description": "ภาพวาดคู่บ่าวสาวยืนหน้ารูป 1 รูปใหญ่",
+  "layoutMode": "postcard",
+  "canvasWidth": 1200,
+  "canvasHeight": 1800,
+  "dpi": 300,
+  "photosRequired": 1,
+  "frameFile": "frame.png",
+  "strips": [
+    {
+      "photoSlots": [
+        {
+          "x": 70,
+          "y": 70,
+          "width": 1060,
+          "height": 1270
+        }
+      ],
+      "qrSlot": {
+        "x": 984,
+        "y": 1512,
+        "width": 150,
+        "height": 150
+      },
+      "textArea": {
+        "x": 384,
+        "y": 1452,
+        "width": 600,
+        "height": 250,
+        "align": "left",
+        "coverBg": "#FBF6EE",
+        "noSample": true
+      }
+    }
+  ]
+}

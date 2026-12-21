@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { api, type Printer, type PrintJob, type Strip, type useLiveList } from "./api";
 import { markWide } from "../lib/wide";
 import { LoadMore } from "./LoadMore";
@@ -20,7 +19,6 @@ export function printerText(p: Printer): string {
 }
 
 export function SentPane(props: {
-  head: ReactNode;
   strips: ReturnType<typeof useLiveList<Strip>>;
   jobs: PrintJob[];
   printer: Printer;
@@ -41,7 +39,6 @@ export function SentPane(props: {
 
   return (
     <div className="pane">
-      <div className="top">{props.head}</div>
       {(printer.state || active.length > 0) && (
         <section>
           <div className="row">

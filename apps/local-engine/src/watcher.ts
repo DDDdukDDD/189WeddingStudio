@@ -19,7 +19,8 @@ export function startWatchFolder(onNewPhoto: (photo: RawPhotoRecord) => void): {
 
   const watcher = chokidar.watch(config.watchDir, {
     ignoreInitial: false,
-    depth: 0,
+    // Some camera programs make a folder per day inside the one they are given.
+    depth: 2,
     awaitWriteFinish: {
       stabilityThreshold: 450,
       pollInterval: 100,

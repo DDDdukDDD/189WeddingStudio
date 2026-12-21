@@ -1,16 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_CROP, type SlotAdjustment } from "../../../../packages/shared/src/crop";
-import type { CloudPhotoFilter, CloudPhotoLab } from "../lib/canvasComposer";
+import { DEFAULT_CLOUD_LAB, type CloudPhotoFilter, type CloudPhotoLab } from "../lib/canvasComposer";
 import { CLOUD_TEMPLATES } from "../lib/templates";
 import type { Photo } from "./api";
+import { FrameChoices } from "./FrameChoices";
+import { Slider } from "./Slider";
 import { TonePicker, Tools } from "./Tools";
 
-const PRESET_NAMES: Record<string, string> = {
-  natural: "ไม่ปรับ",
-  korean: "ผิวนุ่ม",
-  bright: "สว่างใส",
-  film: "ฟิล์มอุ่น",
-};
 const SLIDERS = [
   ["brightness", "ความสว่าง", 30],
   ["contrast", "คอนทราสต์", 30],
@@ -19,6 +15,8 @@ const SLIDERS = [
   ["softGlow", "ความนุ่ม", 40],
   ["skin", "ผิวเนียน", 100],
 ] as const;
+
+const FRAMES = CLOUD_TEMPLATES.map((t) => ({ ...t, art: t.frameUrl.replace("frame.png", "thumb.webp") }));
 
 const AXES = [
   ["zoom", "ซูม", 1, 2.2],
@@ -47,7 +45,6 @@ export function CardTools(props: {
   onWords: (w: Words) => void;
   lab: CloudPhotoLab;
   onLab: (l: CloudPhotoLab) => void;
-  presets: Array<{ id: string; label: string; lab: CloudPhotoLab }>;
   photo?: Photo;
   canEditEvent: boolean;
   /** Held down: the card shows the photo as it was taken. */
@@ -68,21 +65,21 @@ export function CardTools(props: {
       props.onWords({ ...words, [key]: e.target.value }),
   });
 
+  const cardPhotos = useMemo(
+    () => props.picked.map((p) => ({ src: p.thumbUrl, at: props.crops[p.id] })),
+    [props.picked, props.crops]
+  );
+  const untouched = props.tone === "original" && SLIDERS.every(([k]) => !lab[k]);
+
   const frame = (
-    <>
-      <div className="frames" role="group" aria-label="กรอบ">
-        {CLOUD_TEMPLATES.map((t) => (
-          <button
-            key={t.id}
-            aria-pressed={t.id === props.templateId}
-            onClick={() => props.onTemplate(t.id)}
-          >
-            <img src={t.frameUrl} alt="" />
-            {t.name}
-          </button>
-        ))}
-      </div>
-    </>
+    <FrameChoices
+      frames={FRAMES}
+      value={props.templateId}
+      onChange={props.onTemplate}
+      photos={cardPhotos}
+      tone={props.tone}
+      title={words.title}
+    />
   );
 
   const place = !target ? (
@@ -124,19 +121,18 @@ export function CardTools(props: {
             </div>
           )}
           {AXES.map(([key, label, min, max]) => (
-            <label className="slide" key={key}>
-              {label}
-              <input
-                id={`crop-${key}`}
-                type="range"
-                min={min}
-                max={max}
-                step={0.05}
-                value={at[key]}
-                onChange={(e) => props.onCrop(target.id, { ...at, [key]: Number(e.target.value) })}
-              />
-              <span>{key === "zoom" ? `${at.zoom.toFixed(1)}×` : ""}</span>
-            </label>
+            <Slider
+              key={key}
+              id={`crop-${key}`}
+              label={label}
+              min={min}
+              max={max}
+              step={0.05}
+              rest={DEFAULT_CROP[key]}
+              value={at[key]}
+              text={key === "zoom" ? `${at.zoom.toFixed(1)}×` : ""}
+              onChange={(v) => props.onCrop(target.id, { ...at, [key]: v })}
+            />
           ))}
         </div>
       )}
@@ -148,32 +144,20 @@ export function CardTools(props: {
       <TonePicker photo={photo?.thumbUrl} value={props.tone} onChange={props.onTone} />
       <div>
         {SLIDERS.map(([key, label, max]) => (
-          <label className="slide" key={key}>
-            {label}
-            <input
-              id={`lab-${key}`}
-              type="range"
-              min={key === "softGlow" || key === "skin" ? 0 : -max}
-              step={key === "skin" ? 10 : 1}
-              max={max}
-              value={lab[key]}
-              onChange={(e) => props.onLab({ ...lab, [key]: Number(e.target.value) })}
-            />
-            <span>{lab[key]}</span>
-          </label>
+          <Slider
+            key={key}
+            id={`lab-${key}`}
+            label={label}
+            min={key === "softGlow" || key === "skin" ? 0 : -max}
+            max={max}
+            step={key === "skin" ? 10 : 1}
+            rest={0}
+            value={lab[key]}
+            onChange={(v) => props.onLab({ ...lab, [key]: v })}
+          />
         ))}
       </div>
-      <div className="opts" role="group" aria-label="ชุดปรับสี">
-        {props.presets.map((p) => (
-          <button
-            key={p.id}
-            aria-pressed={JSON.stringify(p.lab) === JSON.stringify(lab)}
-            onClick={() => props.onLab(p.lab)}
-          >
-            {PRESET_NAMES[p.id] || p.label}
-          </button>
-        ))}
-      </div>
+      <div className="row">
       <button
         type="button"
         className="txt hold"
@@ -185,6 +169,18 @@ export function CardTools(props: {
       >
         กดค้างดูก่อนปรับ
       </button>
+      <button
+        type="button"
+        className="txt"
+        disabled={untouched}
+        onClick={() => {
+          props.onTone("original");
+          props.onLab(DEFAULT_CLOUD_LAB);
+        }}
+      >
+        คืนค่าเดิม
+      </button>
+      </div>
     </>
   );
 

@@ -11,6 +11,7 @@ import {
   buildGuestPhotoUrl,
   type EventProfile,
   type HealthStatus,
+  TONES,
   type PhotoFilter,
   type PhotoLabSettings,
   type SlotAdjustment,
@@ -201,6 +202,10 @@ function buildHealthPayload(): HealthStatus {
 }
 
 // The manual must open at a venue without internet, pictures included.
+app.use(
+  "/fonts",
+  express.static(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../guest-web/src/fonts"), { maxAge: "7d" })
+);
 app.use(
   "/manual",
   express.static(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../guest-web/public/manual"))
@@ -1016,7 +1021,7 @@ app.get("/api/jobs", requireRole(["operator", "cowork", "sharing"]), (req, res) 
   res.json(listPrintJobs(500, eventId));
 });
 
-const ALLOWED_FILTERS = new Set<PhotoFilter>(["original", "warm", "bw", "fade"]);
+const ALLOWED_FILTERS = new Set<PhotoFilter>(TONES.map((t) => t.id));
 
 app.post("/api/jobs/compose", requireRole(["operator", "cowork"]), async (req, res) => {
   try {

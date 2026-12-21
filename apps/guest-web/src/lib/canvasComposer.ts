@@ -17,13 +17,6 @@ export const DEFAULT_CLOUD_LAB: CloudPhotoLab = {
   skin: 0,
 };
 
-export const LAB_PRESETS: Array<{ id: string; label: string; lab: CloudPhotoLab }> = [
-  { id: "natural", label: "Natural", lab: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0, skin: 0 } },
-  { id: "korean", label: "Korean Glow", lab: { brightness: 8, contrast: -6, warmth: 4, saturation: -8, softGlow: 14, skin: 50 } },
-  { id: "bright", label: "Soft Bright", lab: { brightness: 12, contrast: 4, warmth: 2, saturation: 6, softGlow: 10, skin: 20 } },
-  { id: "film", label: "Film Warm", lab: { brightness: 4, contrast: -8, warmth: 16, saturation: -10, softGlow: 6, skin: 0 } },
-];
-
 export interface CloudBranding {
   showCustomText: boolean;
   title: string;
@@ -129,7 +122,18 @@ export async function resizeImageForCloud(file: File, maxEdge = 2400, quality = 
   }
 }
 
-async function loadImageUrl(url: string): Promise<HTMLImageElement> {
+/** The last few pictures stay decoded, so a slider redraws the card without fetching them again. */
+const recent = new Map<string, Promise<HTMLImageElement>>();
+function loadImageUrl(url: string): Promise<HTMLImageElement> {
+  const known = recent.get(url) ?? fetchImage(url);
+  recent.delete(url);
+  recent.set(url, known);
+  known.catch(() => recent.delete(url));
+  if (recent.size > 8) recent.delete(recent.keys().next().value!);
+  return known;
+}
+
+async function fetchImage(url: string): Promise<HTMLImageElement> {
   const img = new Image();
   img.crossOrigin = "anonymous";
   await new Promise<void>((res, rej) => {
@@ -249,7 +253,7 @@ function drawBrandingText(
   ctx.restore();
 }
 
-export async function composeStripInBrowser(params: {
+export interface CardInput {
   template: CloudTemplate;
   photoUrls: string[];
   guestUrl: string;
@@ -259,7 +263,21 @@ export async function composeStripInBrowser(params: {
   filter: CloudPhotoFilter;
   photoLab: CloudPhotoLab;
   branding: CloudBranding;
-}): Promise<{ printBlob: Blob; stripBlob: Blob; printDataUrl: string; stripDataUrl: string }> {
+}
+
+export async function composeStripInBrowser(params: CardInput): Promise<{ printBlob: Blob; stripBlob: Blob; stripDataUrl: string }> {
+  const { print, strip } = await drawCard(params);
+  const [printBlob, stripBlob] = await Promise.all([canvasToJpegBlob(print, 0.94), canvasToJpegBlob(strip, 0.92)]);
+  return { printBlob, stripBlob, stripDataUrl: strip.toDataURL("image/jpeg", 0.78) };
+}
+
+/** The same card for the screen only, without making the files to send. */
+export async function previewCard(params: CardInput): Promise<string> {
+  const { strip } = await drawCard(params);
+  return strip.toDataURL("image/jpeg", 0.78);
+}
+
+async function drawCard(params: CardInput): Promise<{ print: HTMLCanvasElement; strip: HTMLCanvasElement }> {
   const { template, photoUrls, guestUrl, fit, crops = [], filter, photoLab, branding } = params;
   // Canvas does not trigger font loading, so ask for the exact faces the card uses.
   const words = `${branding.title} ${branding.subtitle} ${branding.footerText} ${branding.watermarkText || ""}`;
@@ -310,9 +328,6 @@ export async function composeStripInBrowser(params: {
     ctx.drawImage(qrCanvas, strip.qrSlot.x, strip.qrSlot.y, strip.qrSlot.width, strip.qrSlot.height);
   }
 
-  const printBlob = await canvasToJpegBlob(canvas, 0.94);
-  const printDataUrl = canvas.toDataURL("image/jpeg", 0.72);
-
   // Build guest digital strip (single 2x6 cut for dual-strip, or full postcard + optional watermark bar)
   const isPostcard = template.layoutMode === "postcard" || template.strips.length <= 1;
   const stripW = isPostcard ? template.canvasWidth : Math.floor(template.canvasWidth / 2);
@@ -335,9 +350,7 @@ export async function composeStripInBrowser(params: {
     sctx.fillText(wm, stripW / 2, template.canvasHeight - barH / 2 + 1, stripW - 24);
   }
 
-  const stripBlob = await canvasToJpegBlob(stripCanvas, 0.92);
-  const stripDataUrl = stripCanvas.toDataURL("image/jpeg", 0.78);
-  return { printBlob, stripBlob, printDataUrl, stripDataUrl };
+  return { print: canvas, strip: stripCanvas };
 }
 
 export function generateShortUuid(): string {

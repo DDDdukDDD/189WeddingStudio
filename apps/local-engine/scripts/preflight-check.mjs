@@ -16,8 +16,8 @@ console.log("====================================================\n");
 
 // 1. Node version
 const major = Number(process.versions.node.split(".")[0]);
-if (major >= 18) ok(`Node.js v${process.versions.node}`);
-else fail(`Node.js v${process.versions.node} (need >= 18)`);
+if ([20, 22, 23].includes(major)) ok(`Node.js v${process.versions.node}`);
+else fail(`Node.js v${process.versions.node} (need 22: https://nodejs.org/dist/v22.24.0/node-v22.24.0-x64.msi)`);
 
 // 2. .env
 const envPath = path.join(rootDir, ".env");

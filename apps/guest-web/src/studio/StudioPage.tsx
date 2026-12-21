@@ -19,6 +19,10 @@ import { QrView, type Sent } from "./QrView";
 import { Rail, type RailItem } from "./Rail";
 import { SentPane } from "./SentPane";
 import { SettingsPane, type Health } from "./SettingsPane";
+import { ToneFilters } from "./ToneFilters";
+import { CameraDialog, useCameraFolder } from "./CameraFolder";
+import { Setup } from "./Setup";
+import { TopBar } from "./TopBar";
 
 export function StudioPage() {
   const [role, setRole] = useState<Role | null | undefined>(undefined);
@@ -143,6 +147,9 @@ function Workspace(props: {
     setSent(null);
   };
 
+  const camera = useCameraFolder(event, photos.refresh);
+  const [joining, setJoining] = useState(false);
+
   if (!events) return null;
   const attention = jobs.filter((j) => j.status === "failed" || j.status === "check").length;
   const view: Tab = !event && role === "owner" && tab !== "settings" && tab !== "prep" ? "events" : tab;
@@ -163,14 +170,8 @@ function Workspace(props: {
   ];
   if (role === "owner") {
     menu.push({ id: "events", icon: "events", label: "งาน" });
-    menu.push({ id: "prep", icon: "prep", label: "เตรียมงาน" });
   }
-  menu.push({
-    id: "settings",
-    icon: "settings",
-    label: "ตั้งค่า",
-    alert: health?.privateBucketBound === false ? "รูปไม่ส่วนตัว" : undefined,
-  });
+  menu.push({ id: "prep", icon: "prep", label: "เตรียมงาน" });
 
   const loadDemo = async () => {
     const d = await api("/admin/seed-demo", "POST");
@@ -186,31 +187,44 @@ function Workspace(props: {
       () => notify(albumLink)
     );
 
-  const head = (
-    <>
-      <select
-        id="event"
-        className="which"
-        aria-label="งานที่กำลังทำ"
-        value={event?.id}
-        onChange={(e) => choose(e.target.value)}
-      >
-        {open.map((e) => (
-          <option key={e.id} value={e.id}>
-            {e.name}
-          </option>
-        ))}
-      </select>
-      {photos.offline && (
-        <span className="bad small" role="status">
-          ออฟไลน์ กำลังต่อใหม่
-        </span>
-      )}
-    </>
-  );
-
   return (
     <div className="page team">
+      <TopBar
+        role={role === "owner" ? "เจ้าของ" : "ผู้ช่วย"}
+        settings={
+          role === "owner"
+            ? {
+                current: view === "settings",
+                alert: health?.privateBucketBound === false ? "รูปไม่ส่วนตัว" : undefined,
+                onOpen: () => go("settings"),
+              }
+            : undefined
+        }
+        onSignOut={props.onSignOut}
+      >
+        {event ? (
+          <select
+            id="event"
+            className="which"
+            aria-label="งานที่กำลังทำ"
+            value={event?.id}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {open.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="serif which">189 Wedding Studio</span>
+        )}
+        {photos.offline && (
+          <span className="bad small" role="status">
+            ออฟไลน์ กำลังต่อใหม่
+          </span>
+        )}
+      </TopBar>
       <Rail items={menu} current={view} onGo={(id) => go(id as Tab)} />
       {sent && event && (
         <QrView
@@ -225,7 +239,6 @@ function Workspace(props: {
         <div style={{ display: sent ? "none" : "contents" }}>
           <PhotosPane
             key={event.id}
-            head={head}
             event={event}
             role={role}
             photos={photos}
@@ -234,6 +247,8 @@ function Workspace(props: {
             look={look}
             onLook={setLook}
             printer={printer}
+            camera={camera}
+            active={!sent}
             notify={notify}
             onSent={(s) => {
               setSent(s);
@@ -255,7 +270,6 @@ function Workspace(props: {
       )}
       {view === "sent" && !sent && (
         <SentPane
-          head={event && head}
           strips={strips}
           jobs={jobs}
           printer={printer}
@@ -281,13 +295,31 @@ function Workspace(props: {
         <PrepPane
           eventId={event.id}
           eventName={event.name}
-          groups={prepSteps(
-            event,
-            { isPrivate: health?.privateBucketBound !== false, printer, albumLink },
-            go,
-            () => void copyAlbum()
-          )}
-        />
+          groups={
+            role === "owner"
+              ? prepSteps(
+                  event,
+                  { isPrivate: health?.privateBucketBound !== false, printer, albumLink },
+                  go,
+                  () => void copyAlbum()
+                )
+              : []
+          }
+        >
+          <Setup
+            live={{
+              eventId: event.id,
+              eventName: event.name,
+              cameraOn: Boolean(camera.on),
+              fromCamera: camera.sent,
+              photos: photos.total,
+              cards: strips.total,
+              onCamera: () => setJoining(true),
+              onStudio: () => go("photos"),
+            }}
+          />
+          {joining && <CameraDialog camera={camera} onClose={() => setJoining(false)} />}
+        </PrepPane>
       )}
       {view === "prep" && !event && (
         <div className="message" style={{ minHeight: 0 }}>
@@ -299,14 +331,13 @@ function Workspace(props: {
       )}
       {view === "settings" && (
         <SettingsPane
-          role={role}
           health={health}
           eventId={event?.id}
           onDemo={loadDemo}
-          onSignOut={props.onSignOut}
           notify={notify}
         />
       )}
+      <ToneFilters />
       {toast && (
         <div className="toast" role="status">
           {toast}

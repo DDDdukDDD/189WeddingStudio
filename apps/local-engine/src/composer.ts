@@ -4,7 +4,10 @@ import sharp from "sharp";
 import QRCode from "qrcode";
 import {
   DEFAULT_PHOTO_LAB,
-  DEFAULT_CROP, smoothSkin,
+  DEFAULT_CROP,
+  applyMatrix,
+  smoothSkin,
+  toneById,
   type EventBranding,
   type PhotoFilter,
   type PhotoLabSettings,
@@ -58,23 +61,15 @@ function parseHexColor(hex: string): { r: number; g: number; b: number; alpha: n
   return { r: 250, g: 247, b: 242, alpha: 1 };
 }
 
-function applyPhotoFilter(pipeline: sharp.Sharp, filter: PhotoFilter): sharp.Sharp {
-  switch (filter) {
-    case "bw":
-      return pipeline.grayscale().linear(1.08, -8);
-    case "warm":
-      return pipeline
-        .recomb([
-          [1.06, 0.02, 0],
-          [0, 1.01, 0.01],
-          [0, 0.02, 0.9],
-        ])
-        .modulate({ brightness: 1.03, saturation: 1.05 });
-    case "fade":
-      return pipeline.modulate({ brightness: 1.05, saturation: 0.84 }).linear(0.93, 14);
-    default:
-      return pipeline;
-  }
+async function applyPhotoFilter(pipeline: sharp.Sharp, filter: PhotoFilter): Promise<Buffer> {
+  if (filter === "original") return pipeline.toBuffer();
+  const { data, info } = await pipeline.removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  // Clamped, so highlights stop at white instead of wrapping round to black.
+  const px = new Uint8ClampedArray(data.buffer, data.byteOffset, data.length);
+  applyMatrix(px, [...toneById(filter).matrix], 3);
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } })
+    .png({ compressionLevel: 1 })
+    .toBuffer();
 }
 
 async function applyPhotoLab(buf: Buffer, lab: PhotoLabSettings, filter: PhotoFilter): Promise<Buffer> {
@@ -174,7 +169,7 @@ async function renderSlotPhoto(params: {
       background: parseHexColor(matteBg),
     });
     base = await evenSkin(base, photoLab.skin);
-    let filtered = await applyPhotoFilter(base, filter).toBuffer();
+    let filtered = await applyPhotoFilter(base, filter);
     if (lutId) {
       const lut = loadLutById(lutId);
       if (lut) filtered = await applyCubeLutToBuffer(filtered, lut);
@@ -204,7 +199,7 @@ async function renderSlotPhoto(params: {
   }
 
   base = await evenSkin(base, photoLab.skin);
-  let filtered = await applyPhotoFilter(base, filter).toBuffer();
+  let filtered = await applyPhotoFilter(base, filter);
   if (lutId) {
     const lut = loadLutById(lutId);
     if (lut) filtered = await applyCubeLutToBuffer(filtered, lut);
@@ -249,12 +244,14 @@ function buildBrandingSvg(params: {
     : Math.round(titleY + titleSize * 0.72 + 12);
   const footerY = isLandscapeBar ? Math.round(height * 0.89) : Math.round(height * 0.84);
 
-  const serifStack = "Georgia, 'Times New Roman', serif";
-  const sansStack = "'IBM Plex Sans Thai', 'Leelawadee UI', 'Tahoma', Arial, sans-serif";
+  // START_STUDIO.bat points these names at apps/local-engine/fonts; without it Windows fonts are used.
+  const serifStack = "'Cormorant Garamond', Georgia, 'Times New Roman', serif";
+  const thaiSerifStack = "'Noto Serif Thai', 'Leelawadee UI', Tahoma, serif";
+  const sansStack = "'IBM Plex Sans Thai Medium', 'IBM Plex Sans Thai', 'Leelawadee UI', 'Tahoma', Arial, sans-serif";
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <rect x="0" y="0" width="${width}" height="${height}" fill="${escapeXml(coverBg)}"/>
-    <text x="${x}" y="${titleY}" text-anchor="${anchor}" font-family="${titleThai ? sansStack : serifStack}" font-size="${titleSize}" font-weight="700" fill="#1A1917" letter-spacing="${titleThai ? 0 : 1.5}">${escapeXml(title)}</text>
+    <text x="${x}" y="${titleY}" text-anchor="${anchor}" font-family="${titleThai ? thaiSerifStack : serifStack}" font-size="${titleSize}" font-weight="500" fill="#1A1917" letter-spacing="${titleThai ? 0 : 1.5}">${escapeXml(title)}</text>
     <text x="${x}" y="${subY}" text-anchor="${anchor}" font-family="${sansStack}" font-size="${subSize}" font-weight="500" fill="#4F4A42" letter-spacing="${subThai ? 0 : 2.5}">${escapeXml(subtitle)}</text>
     <text x="${x}" y="${footerY}" text-anchor="${anchor}" font-family="${sansStack}" font-size="${footerSize}" font-weight="500" fill="#3E3932" letter-spacing="${footerThai ? 0 : 2}">${escapeXml(footerText)}</text>
   </svg>`;
@@ -268,7 +265,7 @@ function buildWatermarkBadgeSvg(width: number, text: string, height = 48): Buffe
   const textY = Math.round(height / 2 + fontSize * 0.34);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <rect width="${width}" height="${height}" fill="#171512" opacity="0.88"/>
-    <text x="${width / 2}" y="${textY}" text-anchor="middle" font-family="'IBM Plex Sans Thai','Leelawadee UI',Arial,sans-serif" font-size="${fontSize}" font-weight="600" fill="#F6F2EA" letter-spacing="${isThai ? 0 : 2}">${escapeXml(text)}</text>
+    <text x="${width / 2}" y="${textY}" text-anchor="middle" font-family="'IBM Plex Sans Thai SemiBold','IBM Plex Sans Thai','Leelawadee UI',Arial,sans-serif" font-size="${fontSize}" font-weight="600" fill="#F6F2EA" letter-spacing="${isThai ? 0 : 2}">${escapeXml(text)}</text>
   </svg>`;
   return Buffer.from(svg);
 }
@@ -334,9 +331,9 @@ export async function composeStripJob(params: {
     top: 0,
   });
 
-  if (branding?.showCustomText) {
+  if (branding) {
     for (const strip of template.strips) {
-      if (!strip.textArea) continue;
+      if (!strip.textArea || !(branding.showCustomText || strip.textArea.noSample)) continue;
       const svgBuf = buildBrandingSvg({
         width: strip.textArea.width,
         height: strip.textArea.height,

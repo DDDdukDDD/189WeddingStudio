@@ -1,5 +1,7 @@
 export { smoothSkin } from "./skin.js";
 export { DEFAULT_CROP, placePhoto, type SlotAdjustment } from "./crop.js";
+import type { PhotoFilter } from "./tone.js";
+export { TONES, toneById, applyMatrix, type PhotoFilter } from "./tone.js";
 import type { SlotAdjustment } from "./crop.js";
 
 export interface SlotRect {
@@ -16,6 +18,8 @@ export interface TextAreaRect {
   height: number;
   align?: "left" | "center";
   coverBg?: string;
+  /** The frame picture has no sample words of its own, so the names are always drawn. */
+  noSample?: boolean;
 }
 
 export interface StripLayout {
@@ -23,8 +27,6 @@ export interface StripLayout {
   qrSlot: SlotRect;
   textArea?: TextAreaRect;
 }
-
-export type PhotoFilter = "original" | "warm" | "bw" | "fade";
 
 export interface PhotoLabSettings {
   brightness: number; // -30 .. 30

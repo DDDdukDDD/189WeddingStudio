@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   composeStripInBrowser,
   DEFAULT_CLOUD_LAB,
   generateShortUuid,
-  LAB_PRESETS,
-  resizeImageForCloud,
+  previewCard,
   type CloudPhotoFilter,
 } from "../lib/canvasComposer";
 import { getCloudTemplate } from "../lib/templates";
@@ -17,14 +16,20 @@ import {
   type StudioEvent,
   type useLiveList,
 } from "./api";
+import { CameraDialog, type CameraFolder } from "./CameraFolder";
 import { CardTools } from "./CardTools";
+import { FadeImage } from "./FadeImage";
+import { Icon } from "./Icon";
+import { usePhotoKeys } from "./keys";
 import { LoadMore } from "./LoadMore";
+import { PhotoRows } from "./PhotoRows";
 import { Progress } from "./Progress";
 import type { SlotAdjustment } from "../../../../packages/shared/src/crop";
 import type { Sent } from "./QrView";
 import { Sections, type SectionChange } from "./Sections";
 import { printerText } from "./SentPane";
 import { UndoButtons, useUndo } from "./Undo";
+import { preparePhoto, uploadPhoto } from "./upload";
 
 /** Which photos are listed, and in what order. */
 export interface Look {
@@ -33,8 +38,6 @@ export interface Look {
 }
 
 export function PhotosPane(props: {
-  /** Which event is open; shown above the photos. */
-  head: ReactNode;
   event: StudioEvent;
   role: Role;
   photos: ReturnType<typeof useLiveList<Photo>>;
@@ -43,6 +46,9 @@ export function PhotosPane(props: {
   look: Look;
   onLook: (l: Look) => void;
   printer: Printer;
+  camera: CameraFolder;
+  /** False while the QR covers this screen. */
+  active: boolean;
   notify: (m: string) => void;
   onSent: (s: Sent) => void;
   onEventChanged: () => Promise<void>;
@@ -67,6 +73,7 @@ export function PhotosPane(props: {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [comparing, setComparing] = useState(false);
   const [finding, setFinding] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [failed, setFailed] = useState<File[]>([]);
   const [moving, setMoving] = useState<string[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -139,12 +146,12 @@ export function PhotosPane(props: {
     }
     let gone = false;
     const t = window.setTimeout(() => {
-      composeStripInBrowser({
+      previewCard({
         ...cardInput,
         ...(comparing && { filter: "original" as const, photoLab: DEFAULT_CLOUD_LAB }),
         guestUrl: `${window.location.origin}/p/preview`,
       })
-        .then((r) => !gone && setPreview(r.stripDataUrl))
+        .then((url) => !gone && setPreview(url))
         .catch(() => !gone && setPreviewError("เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น"));
     }, 120);
     return () => {
@@ -250,15 +257,7 @@ export function PhotosPane(props: {
       for (let i = 0; i < files.length; i++) {
         setProgress({ done: i, total: files.length });
         try {
-          const r = await resizeImageForCloud(files[i], 2400, 0.88);
-          const fd = new FormData();
-          fd.append("file", r.fullBlob, r.filename);
-          fd.append("thumb", r.thumbBlob, "thumb.jpg");
-          fd.append("filename", r.filename);
-          fd.append("folder", folder);
-          fd.append("width", String(r.width));
-          fd.append("height", String(r.height));
-          await api(`/events/${event.id}/photos`, "POST", fd);
+          await uploadPhoto(event.id, await preparePhoto(files[i]), folder);
         } catch {
           bad.push(files[i]);
         }
@@ -295,46 +294,18 @@ export function PhotosPane(props: {
     }
   };
 
+  usePhotoKeys({
+    active: props.active && !busy,
+    single: need === 1 && !moving,
+    onEnter: () => {
+      if (!moving && picked.length > 0 && !previewError) void send();
+    },
+  });
+
   const missing = need - picked.length;
   return (
     <div className="work">
       <section className="pick" aria-label="รูปจากงาน">
-        <div className="top">
-          {props.head}
-          <div className="tools">
-            {need > 1 && photos.items.length >= need && !look.q && !look.oldest && (
-              <button className="txt" onClick={() => setPicked(photos.items.slice(0, need))}>
-                {need} รูปล่าสุด
-              </button>
-            )}
-            {window.matchMedia("(pointer: coarse)").matches && (
-              <button
-                className="txt"
-                disabled={Boolean(progress)}
-                onClick={() => cameraInput.current?.click()}
-              >
-                ถ่ายรูป
-              </button>
-            )}
-            <button
-              className="txt"
-              disabled={Boolean(progress)}
-              onClick={() => fileInput.current?.click()}
-            >
-              {progress ? "กำลังเพิ่ม" : "เพิ่มรูป"}
-            </button>
-            <button
-              className="txt"
-              aria-expanded={finding}
-              onClick={() => {
-                if (finding) props.onLook({ q: "", oldest: false });
-                setFinding(!finding);
-              }}
-            >
-              {finding ? "เลิกค้นหา" : "ค้นหา"}
-            </button>
-          </div>
-        </div>
         <Sections
           names={event.folders}
           current={zone}
@@ -350,6 +321,55 @@ export function PhotosPane(props: {
           shown={photos.items.map((p) => p.id)}
           onMove={movePhotos}
         >
+          <div className="tools">
+            {need > 1 && photos.items.length >= need && !look.q && !look.oldest && (
+              <button className="ico" onClick={() => setPicked(photos.items.slice(0, need))}>
+                <Icon name="latest" />
+                <span className="wordy">{need} รูปล่าสุด</span>
+              </button>
+            )}
+            {window.matchMedia("(pointer: fine)").matches && (
+              <button
+                className={props.camera.trouble ? "ico bad" : "ico"}
+                aria-pressed={Boolean(props.camera.on)}
+                onClick={() => setJoining(true)}
+              >
+                <Icon name="camera" />
+                <span className="wordy">
+                  {props.camera.trouble ? "กล้องมีปัญหา" : props.camera.on ? `กล้อง ${props.camera.sent} รูป` : "ต่อกล้อง"}
+                </span>
+              </button>
+            )}
+            {window.matchMedia("(pointer: coarse)").matches && (
+              <button
+                className="ico"
+                disabled={Boolean(progress)}
+                onClick={() => cameraInput.current?.click()}
+              >
+                <Icon name="camera" />
+                <span className="wordy">ถ่ายรูป</span>
+              </button>
+            )}
+            <button
+              className="ico add"
+              disabled={Boolean(progress)}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Icon name="plus" />
+              <span className="wordy">{progress ? "กำลังเพิ่ม" : "เพิ่มรูป"}</span>
+            </button>
+            <button
+              className="ico"
+              aria-expanded={finding}
+              onClick={() => {
+                if (finding) props.onLook({ q: "", oldest: false });
+                setFinding(!finding);
+              }}
+            >
+              <Icon name={finding ? "close" : "search"} />
+              <span className="wordy">{finding ? "เลิกค้นหา" : "ค้นหา"}</span>
+            </button>
+          </div>
           <input
             ref={fileInput}
             type="file"
@@ -367,6 +387,7 @@ export function PhotosPane(props: {
             onChange={onFiles}
           />
         </Sections>
+        {joining && <CameraDialog camera={props.camera} onClose={() => setJoining(false)} />}
         {finding && (
           <div className="find">
             <input
@@ -389,24 +410,19 @@ export function PhotosPane(props: {
           </div>
         )}
         {photos.items.length > 0 && (
-          <div className="shots">
-            {photos.items.map((p) => {
+          <PhotoRows items={photos.items}>
+            {(p, onLoad) => {
               const at = moving
                 ? moving.indexOf(p.id)
                 : picked.findIndex((x) => x.id === p.id);
               return (
-                <button
-                  key={p.id}
-                  aria-pressed={at >= 0}
-                  aria-label={p.filename}
-                  onClick={() => toggle(p)}
-                >
-                  <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" />
-                  {at >= 0 && <i>{!moving && need > 1 ? `รูปที่ ${at + 1}` : "เลือกแล้ว"}</i>}
+                <button aria-pressed={at >= 0} aria-label={p.filename} onClick={() => toggle(p)}>
+                  <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" onLoad={onLoad} />
+                  {at >= 0 && <i className="pin">{!moving && need > 1 ? at + 1 : "✓"}</i>}
                 </button>
               );
-            })}
-          </div>
+            }}
+          </PhotoRows>
         )}
         {photos.loaded && photos.items.length === 0 && look.q.trim() && (
           <div className="message mute" style={{ minHeight: "30dvh" }}>
@@ -416,7 +432,11 @@ export function PhotosPane(props: {
         {photos.loaded && photos.items.length === 0 && !look.q.trim() && (
           <div className="message" style={{ minHeight: "44dvh" }}>
             <h2>{zone ? `ยังไม่มีรูปใน “${zone}”` : "รูปแรกกำลังจะมา"}</h2>
-            <p className="mute">เพิ่มรูปจากเครื่องนี้ หรือรอรูปจากกล้อง หน้านี้จะแสดงให้เอง</p>
+            <p className="mute">
+              {window.matchMedia("(pointer: fine)").matches
+                ? "กด “ต่อกล้อง” ให้รูปขึ้นเอง หรือเลือกรูปที่มีในเครื่องนี้"
+                : "เพิ่มรูปจากเครื่องนี้ หรือรอรูปจากกล้อง หน้านี้จะแสดงให้เอง"}
+            </p>
             <button className="go fit" onClick={() => fileInput.current?.click()}>
               เลือกรูปจากเครื่อง
             </button>
@@ -444,7 +464,7 @@ export function PhotosPane(props: {
           {previewError ? (
             <p className="bad">{previewError}</p>
           ) : preview ? (
-            <img src={preview} alt="ตัวอย่างการ์ด" />
+            <FadeImage src={preview} alt="ตัวอย่างการ์ด" />
           ) : (
             <p className="mute">{picked.length ? "" : "แตะรูปเพื่อทำการ์ด"}</p>
           )}
@@ -466,7 +486,6 @@ export function PhotosPane(props: {
           onWords={setWords}
           lab={lab}
           onLab={setLab}
-          presets={LAB_PRESETS}
           onCompare={setComparing}
           photo={picked[picked.length - 1]}
           canEditEvent={props.role === "owner"}
@@ -510,6 +529,7 @@ export function PhotosPane(props: {
           )}
           <button
             className="go"
+            title="กด Enter ได้"
             disabled={busy || picked.length === 0 || Boolean(previewError)}
             onClick={() => void send()}
           >

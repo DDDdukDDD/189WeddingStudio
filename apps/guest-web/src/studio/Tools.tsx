@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { TONES, type PhotoFilter } from "../../../../packages/shared/src/tone";
+import { toneCss } from "./ToneFilters";
 
 /** Wide enough for tools beside the card as well as under it. The same line is drawn in styles.css. */
 const ROOMY = "(min-width: 1100px) and (min-height: 600px) and (orientation: landscape)";
@@ -56,26 +58,17 @@ export function Tools(props: { tabs: Array<[id: string, label: string, body: Rea
   );
 }
 
-/** The same steps as lib/tone.ts, close enough for a thumbnail. */
-export const TONES = [
-  ["original", "ธรรมชาติ", "none"],
-  ["warm", "อุ่น", "sepia(.18) saturate(1.08) brightness(1.03)"],
-  ["bw", "ขาวดำ", "grayscale(1) contrast(1.08) brightness(.97)"],
-  ["fade", "ฟิล์ม", "saturate(.84) contrast(.92) brightness(1.06)"],
-] as const;
-type Tone = (typeof TONES)[number][0];
-
-export function TonePicker(props: { photo?: string; value: string; onChange: (t: Tone) => void }) {
+export function TonePicker(props: { photo?: string; value: string; onChange: (t: PhotoFilter) => void }) {
   return (
     <div className="tones" role="group" aria-label="โทนสี">
-      {TONES.map(([id, label, filter]) => (
+      {TONES.map(({ id, label }) => (
         <button
           type="button"
           key={id}
           aria-pressed={props.value === id}
           onClick={() => props.onChange(id)}
         >
-          <span>{props.photo && <img src={props.photo} alt="" style={{ filter }} />}</span>
+          <span>{props.photo && <img src={props.photo} alt="" style={{ filter: toneCss(id) }} />}</span>
           {label}
         </button>
       ))}

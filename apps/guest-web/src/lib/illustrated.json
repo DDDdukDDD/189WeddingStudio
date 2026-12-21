@@ -1,0 +1,328 @@
+[
+  {
+    "id": "garden-postcard",
+    "name": "สวนใบไม้ 4×6",
+    "description": "ใบไม้เขียวอ่อนโอบรูป 1 รูปใหญ่",
+    "layoutMode": "postcard",
+    "canvasWidth": 1200,
+    "canvasHeight": 1800,
+    "dpi": 300,
+    "photosRequired": 1,
+    "frameUrl": "/frames/garden-postcard/frame.png",
+    "strips": [
+      {
+        "photoSlots": [
+          {
+            "x": 84,
+            "y": 84,
+            "width": 1032,
+            "height": 1290
+          }
+        ],
+        "qrSlot": {
+          "x": 950,
+          "y": 1512,
+          "width": 166,
+          "height": 166
+        },
+        "textArea": {
+          "x": 84,
+          "y": 1486,
+          "width": 820,
+          "height": 240,
+          "align": "left",
+          "coverBg": "#F8F7F1",
+          "noSample": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "blossom-postcard",
+    "name": "ดอกไม้ชมพู 4×6",
+    "description": "ช่อกุหลาบและใบไม้ที่มุมรูป 1 รูปใหญ่",
+    "layoutMode": "postcard",
+    "canvasWidth": 1200,
+    "canvasHeight": 1800,
+    "dpi": 300,
+    "photosRequired": 1,
+    "frameUrl": "/frames/blossom-postcard/frame.png",
+    "strips": [
+      {
+        "photoSlots": [
+          {
+            "x": 84,
+            "y": 84,
+            "width": 1032,
+            "height": 1290
+          }
+        ],
+        "qrSlot": {
+          "x": 950,
+          "y": 1540,
+          "width": 166,
+          "height": 166
+        },
+        "textArea": {
+          "x": 84,
+          "y": 1486,
+          "width": 800,
+          "height": 240,
+          "align": "left",
+          "coverBg": "#FCF5F2",
+          "noSample": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "couple-postcard",
+    "name": "บ่าวสาว 4×6",
+    "description": "ภาพวาดคู่บ่าวสาวยืนหน้ารูป 1 รูปใหญ่",
+    "layoutMode": "postcard",
+    "canvasWidth": 1200,
+    "canvasHeight": 1800,
+    "dpi": 300,
+    "photosRequired": 1,
+    "frameUrl": "/frames/couple-postcard/frame.png",
+    "strips": [
+      {
+        "photoSlots": [
+          {
+            "x": 70,
+            "y": 70,
+            "width": 1060,
+            "height": 1270
+          }
+        ],
+        "qrSlot": {
+          "x": 984,
+          "y": 1512,
+          "width": 150,
+          "height": 150
+        },
+        "textArea": {
+          "x": 384,
+          "y": 1452,
+          "width": 600,
+          "height": 250,
+          "align": "left",
+          "coverBg": "#FBF6EE",
+          "noSample": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "garden-landscape",
+    "name": "สวนดอกไม้ 6×4",
+    "description": "แนวนอน ดอกไม้และใบไม้ที่มุมรูป",
+    "layoutMode": "postcard",
+    "canvasWidth": 1800,
+    "canvasHeight": 1200,
+    "dpi": 300,
+    "photosRequired": 1,
+    "frameUrl": "/frames/garden-landscape/frame.png",
+    "strips": [
+      {
+        "photoSlots": [
+          {
+            "x": 70,
+            "y": 60,
+            "width": 1660,
+            "height": 880
+          }
+        ],
+        "qrSlot": {
+          "x": 1570,
+          "y": 984,
+          "width": 160,
+          "height": 160
+        },
+        "textArea": {
+          "x": 366,
+          "y": 976,
+          "width": 1150,
+          "height": 176,
+          "align": "left",
+          "coverBg": "#FBF7F0",
+          "noSample": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "blossom-strip",
+    "name": "ดอกไม้ 2×6",
+    "description": "สติ๊กเกอร์คู่ 3 รูป แต่งช่อดอกไม้",
+    "layoutMode": "dual-strip",
+    "canvasWidth": 1200,
+    "canvasHeight": 1800,
+    "dpi": 300,
+    "photosRequired": 3,
+    "frameUrl": "/frames/blossom-strip/frame.png",
+    "strips": [
+      {
+        "photoSlots": [
+          {
+            "x": 48,
+            "y": 70,
+            "width": 504,
+            "height": 414
+          },
+          {
+            "x": 48,
+            "y": 520,
+            "width": 504,
+            "height": 414
+          },
+          {
+            "x": 48,
+            "y": 970,
+            "width": 504,
+            "height": 414
+          }
+        ],
+        "qrSlot": {
+          "x": 422,
+          "y": 1572,
+          "width": 130,
+          "height": 130
+        },
+        "textArea": {
+          "x": 42,
+          "y": 1480,
+          "width": 370,
+          "height": 240,
+          "align": "left",
+          "coverBg": "#FCF5F2",
+          "noSample": true
+        }
+      },
+      {
+        "photoSlots": [
+          {
+            "x": 648,
+            "y": 70,
+            "width": 504,
+            "height": 414
+          },
+          {
+            "x": 648,
+            "y": 520,
+            "width": 504,
+            "height": 414
+          },
+          {
+            "x": 648,
+            "y": 970,
+            "width": 504,
+            "height": 414
+          }
+        ],
+        "qrSlot": {
+          "x": 1022,
+          "y": 1572,
+          "width": 130,
+          "height": 130
+        },
+        "textArea": {
+          "x": 642,
+          "y": 1480,
+          "width": 370,
+          "height": 240,
+          "align": "left",
+          "coverBg": "#FCF5F2",
+          "noSample": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "sticker-strip",
+    "name": "สติ๊กเกอร์งานแต่ง 2×6",
+    "description": "สติ๊กเกอร์คู่ 3 รูป มีบ่าวสาว แหวน เค้ก และนก",
+    "layoutMode": "dual-strip",
+    "canvasWidth": 1200,
+    "canvasHeight": 1800,
+    "dpi": 300,
+    "photosRequired": 3,
+    "frameUrl": "/frames/sticker-strip/frame.png",
+    "strips": [
+      {
+        "photoSlots": [
+          {
+            "x": 48,
+            "y": 64,
+            "width": 504,
+            "height": 416
+          },
+          {
+            "x": 48,
+            "y": 520,
+            "width": 504,
+            "height": 416
+          },
+          {
+            "x": 48,
+            "y": 976,
+            "width": 504,
+            "height": 416
+          }
+        ],
+        "qrSlot": {
+          "x": 422,
+          "y": 1572,
+          "width": 130,
+          "height": 130
+        },
+        "textArea": {
+          "x": 42,
+          "y": 1486,
+          "width": 370,
+          "height": 236,
+          "align": "left",
+          "coverBg": "#F6EDE1",
+          "noSample": true
+        }
+      },
+      {
+        "photoSlots": [
+          {
+            "x": 648,
+            "y": 64,
+            "width": 504,
+            "height": 416
+          },
+          {
+            "x": 648,
+            "y": 520,
+            "width": 504,
+            "height": 416
+          },
+          {
+            "x": 648,
+            "y": 976,
+            "width": 504,
+            "height": 416
+          }
+        ],
+        "qrSlot": {
+          "x": 1022,
+          "y": 1572,
+          "width": 130,
+          "height": 130
+        },
+        "textArea": {
+          "x": 642,
+          "y": 1486,
+          "width": 370,
+          "height": 236,
+          "align": "left",
+          "coverBg": "#F6EDE1",
+          "noSample": true
+        }
+      }
+    ]
+  }
+]

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Role } from "./api";
-import { ThemePicker } from "./ThemePicker";
+import { api } from "./api";
 
 const size = (n: number) =>
   n < 1e8 ? `${(n / 1048576).toFixed(0)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
@@ -11,21 +10,18 @@ export interface Health {
 }
 
 export function SettingsPane(props: {
-  role: Role;
   health: Health | null;
   eventId?: string;
   onDemo: () => Promise<void>;
-  onSignOut: () => void;
   notify: (m: string) => void;
 }) {
   const { health } = props;
-  const owner = props.role === "owner";
   const [stats, setStats] = useState<{ usedBytes: number; quotaBytes: number; quotaPct: number } | null>(null);
   const [busy, setBusy] = useState("");
 
   useEffect(() => {
-    if (owner) api("/admin/stats").then(setStats).catch(() => {});
-  }, [owner]);
+    api("/admin/stats").then(setStats).catch(() => {});
+  }, []);
 
   const run = async (label: string, job: () => Promise<void>) => {
     setBusy(label);
@@ -54,11 +50,7 @@ export function SettingsPane(props: {
     <div className="pane">
       <h1>ตั้งค่า</h1>
       <div className="system">
-        <section className="wide">
-          <h3>สีหน้าจอของเครื่องนี้</h3>
-          <ThemePicker />
-        </section>
-        {owner && health && (
+        {health && (
           <section>
             <h3>รูปต้นฉบับ</h3>
             {health.privateBucketBound === false ? (
@@ -90,30 +82,21 @@ export function SettingsPane(props: {
             <a className="txt" href="/manual" target="_blank" rel="noreferrer">
               คู่มือ
             </a>
-            {owner && (
-              <button className="txt" disabled={Boolean(busy)} onClick={() => void run("demo", props.onDemo)}>
-                {busy === "demo" ? "กำลังเตรียม" : "เปิดงานตัวอย่าง 30 รูป"}
-              </button>
-            )}
+            <button className="txt" disabled={Boolean(busy)} onClick={() => void run("demo", props.onDemo)}>
+              {busy === "demo" ? "กำลังเตรียม" : "เปิดงานตัวอย่าง 30 รูป"}
+            </button>
           </div>
         </section>
-        {owner && (
-          <section className="wide">
-            <h3>เครื่องพิมพ์และกล้องที่หน้างาน</h3>
-            <p>
-              {health?.bridgeConfigured ? "ใส่" : "ตั้ง BRIDGE_KEY บน Cloudflare ก่อน แล้วใส่"} 3
-              บรรทัดนี้ในไฟล์ .env บนโน้ตบุ๊กที่ต่อเครื่องพิมพ์ จากนั้นเปิด START_STUDIO.bat
-            </p>
-            <pre>{`CLOUD_BRIDGE_URL=${window.location.origin}
+        <section className="wide">
+          <h3>เครื่องพิมพ์และกล้องที่หน้างาน</h3>
+          <p>
+            {health?.bridgeConfigured ? "ใส่" : "ตั้ง BRIDGE_KEY บน Cloudflare ก่อน แล้วใส่"} 3
+            บรรทัดนี้ในไฟล์ .env บนโน้ตบุ๊กที่ต่อเครื่องพิมพ์ จากนั้นเปิด START_STUDIO.bat
+          </p>
+          <pre>{`CLOUD_BRIDGE_URL=${window.location.origin}
 CLOUD_BRIDGE_KEY=<ค่าเดียวกับ BRIDGE_KEY บน Cloudflare>
 CLOUD_BRIDGE_EVENT_ID=${props.eventId || "<รหัสงาน>"}`}</pre>
-          </section>
-        )}
-      </div>
-      <div>
-        <button className="txt" onClick={props.onSignOut}>
-          ออกจากระบบ
-        </button>
+        </section>
       </div>
     </div>
   );

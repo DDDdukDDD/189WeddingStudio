@@ -9,21 +9,15 @@ import {
   type TemplateConfig,
   DEFAULT_CROP,
 } from "@backdrop/shared";
+import { toneCss } from "../../../guest-web/src/studio/ToneFilters";
 import { IconPlus, IconQr } from "./Icons";
-
-export const CSS_FILTER_MAP: Record<PhotoFilter, string> = {
-  original: "none",
-  warm: "sepia(0.18) saturate(1.08) brightness(1.03)",
-  bw: "grayscale(1) contrast(1.08) brightness(0.98)",
-  fade: "contrast(0.92) brightness(1.06) saturate(0.84)",
-};
 
 export function buildCombinedCssFilter(
   filter: PhotoFilter,
   lab: PhotoLabSettings = DEFAULT_PHOTO_LAB
 ): string {
   const parts: string[] = [];
-  if (filter !== "original") parts.push(CSS_FILTER_MAP[filter]);
+  if (filter !== "original") parts.push(toneCss(filter));
   if (lab.brightness) parts.push(`brightness(${(1 + lab.brightness / 100).toFixed(2)})`);
   if (lab.contrast) parts.push(`contrast(${(1 + lab.contrast / 100).toFixed(2)})`);
   if (lab.saturation && filter !== "bw") {
@@ -65,7 +59,7 @@ export function BrandingSvgOverlay(props: {
   viewHeight: number;
 }): React.ReactElement | null {
   const { branding, textArea, viewWidth, viewHeight } = props;
-  if (!branding?.showCustomText || !textArea) return null;
+  if (!branding || !textArea || !(branding.showCustomText || textArea.noSample)) return null;
 
   const { width, height: th, align = "left", coverBg = "#FAF7F2" } = textArea;
   const isLandscapeBar = width >= 1000 && th <= 210;
@@ -98,6 +92,7 @@ export function BrandingSvgOverlay(props: {
   const footerY = isLandscapeBar ? Math.round(th * 0.89) : Math.round(th * 0.84);
 
   const serifStack = "'Cormorant Garamond', Georgia, 'Times New Roman', serif";
+  const thaiSerifStack = "'Noto Serif Thai', 'Leelawadee UI', Tahoma, serif";
   const sansStack = "'IBM Plex Sans Thai', 'Leelawadee UI', 'Tahoma', Arial, sans-serif";
 
   return (
@@ -116,9 +111,9 @@ export function BrandingSvgOverlay(props: {
         x={x}
         y={titleY}
         textAnchor={anchor}
-        fontFamily={titleThai ? sansStack : serifStack}
+        fontFamily={titleThai ? thaiSerifStack : serifStack}
         fontSize={titleSize}
-        fontWeight={700}
+        fontWeight={500}
         fill="#1A1917"
         letterSpacing={titleThai ? 0 : 1.5}
       >

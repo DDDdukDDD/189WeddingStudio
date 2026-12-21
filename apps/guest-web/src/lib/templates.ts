@@ -1,3 +1,5 @@
+import illustrated from "./illustrated.json";
+
 export interface SlotRect {
   x: number;
   y: number;
@@ -36,7 +38,7 @@ export interface CloudTemplate {
 export const CLOUD_TEMPLATES: CloudTemplate[] = [
   {
     id: "postcard-signature",
-    name: "Signature Postcard 4×6",
+    name: "รูปเดี่ยว 4×6",
     description: "โปสต์การ์ดเดี่ยว 4×6 (1 รูปใหญ่) เหมาะกับภาพครอบครัวและ VIP",
     layoutMode: "postcard",
     canvasWidth: 1200,
@@ -54,7 +56,7 @@ export const CLOUD_TEMPLATES: CloudTemplate[] = [
   },
   {
     id: "postcard-landscape",
-    name: "Landscape Postcard 6×4",
+    name: "แนวนอน 6×4",
     description: "โปสต์การ์ดแนวนอน 6×4 (1 รูปใหญ่) เหมาะกับรูปคู่และรูปกลุ่ม",
     layoutMode: "postcard",
     canvasWidth: 1800,
@@ -72,7 +74,7 @@ export const CLOUD_TEMPLATES: CloudTemplate[] = [
   },
   {
     id: "wedding-classic",
-    name: "Wedding Classic 2×6",
+    name: "คลาสสิก 3 รูป 2×6",
     description: "สติ๊กเกอร์คู่ 2×6 (3 รูป) โทนงาช้าง-ทองคลาสสิก",
     layoutMode: "dual-strip",
     canvasWidth: 1200,
@@ -103,7 +105,7 @@ export const CLOUD_TEMPLATES: CloudTemplate[] = [
   },
   {
     id: "minimal-editorial-4",
-    name: "Minimal Editorial 2×6 (4 Shots)",
+    name: "มินิมอล 4 รูป 2×6",
     description: "สติ๊กเกอร์คู่ 2×6 (4 รูป) สไตล์มินิมอลเกาหลี พื้นขาวเรียบ",
     layoutMode: "dual-strip",
     canvasWidth: 1200,
@@ -134,6 +136,8 @@ export const CLOUD_TEMPLATES: CloudTemplate[] = [
       },
     ],
   },
+  // Drawn by scripts/make-frames.mjs, which writes this list too.
+  ...(illustrated as CloudTemplate[]),
 ];
 
 export function getCloudTemplate(id: string): CloudTemplate {

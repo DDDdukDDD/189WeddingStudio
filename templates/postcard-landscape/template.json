@@ -1,6 +1,6 @@
 {
   "id": "postcard-landscape",
-  "name": "Landscape Postcard 6×4",
+  "name": "แนวนอน 6×4",
   "description": "โปสต์การ์ดแนวนอน 6×4 (1 รูปใหญ่) เหมาะกับรูปคู่และรูปกลุ่มแนวนอนไม่ตัดคน",
   "layoutMode": "postcard",
   "canvasWidth": 1800,

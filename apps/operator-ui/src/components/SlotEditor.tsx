@@ -1,5 +1,6 @@
 import React from "react";
 import { DEFAULT_CROP, type SlotAdjustment } from "@backdrop/shared";
+import { Slider } from "../../../guest-web/src/studio/Slider";
 
 const AXES = [
   ["zoom", "ซูม", 1, 2.2],
@@ -36,19 +37,18 @@ export const SlotEditor: React.FC<{
       </div>
       {!contain &&
         AXES.map(([key, label, min, max]) => (
-          <label className="slide" key={key}>
-            {label}
-            <input
-              id={`slot-${key}`}
-              type="range"
-              min={min}
-              max={max}
-              step={0.05}
-              value={value[key]}
-              onChange={(e) => onChange({ ...value, [key]: Number(e.target.value) })}
-            />
-            <span>{key === "zoom" ? `${value.zoom.toFixed(1)}×` : ""}</span>
-          </label>
+          <Slider
+            key={key}
+            id={`slot-${key}`}
+            label={label}
+            min={min}
+            max={max}
+            step={0.05}
+            rest={DEFAULT_CROP[key]}
+            value={value[key]}
+            text={key === "zoom" ? `${value.zoom.toFixed(1)}×` : ""}
+            onChange={(v) => onChange({ ...value, [key]: v })}
+          />
         ))}
       <div className="links">
         {index > 0 && (

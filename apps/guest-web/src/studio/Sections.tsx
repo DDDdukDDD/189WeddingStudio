@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 
+import { Icon } from "./Icon";
+
 const IDEAS = ["พิธีเช้า", "Backdrop", "งานเย็น", "After-Party"];
 
 export type SectionChange =
@@ -167,8 +169,9 @@ export function Sections(props: {
               </select>
             </label>
             {props.shown.length > 0 && (
-              <button type="button" className="txt" onClick={() => props.onMoving([])}>
-                ย้ายรูป
+              <button type="button" className="ico" onClick={() => props.onMoving([])}>
+                <Icon name="move" />
+                <span className="wordy">ย้ายรูป</span>
               </button>
             )}
             {current && props.canEdit && (

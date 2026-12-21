@@ -1,0 +1,87 @@
+{
+  "id": "blossom-strip",
+  "name": "ดอกไม้ 2×6",
+  "description": "สติ๊กเกอร์คู่ 3 รูป แต่งช่อดอกไม้",
+  "layoutMode": "dual-strip",
+  "canvasWidth": 1200,
+  "canvasHeight": 1800,
+  "dpi": 300,
+  "photosRequired": 3,
+  "frameFile": "frame.png",
+  "strips": [
+    {
+      "photoSlots": [
+        {
+          "x": 48,
+          "y": 70,
+          "width": 504,
+          "height": 414
+        },
+        {
+          "x": 48,
+          "y": 520,
+          "width": 504,
+          "height": 414
+        },
+        {
+          "x": 48,
+          "y": 970,
+          "width": 504,
+          "height": 414
+        }
+      ],
+      "qrSlot": {
+        "x": 422,
+        "y": 1572,
+        "width": 130,
+        "height": 130
+      },
+      "textArea": {
+        "x": 42,
+        "y": 1480,
+        "width": 370,
+        "height": 240,
+        "align": "left",
+        "coverBg": "#FCF5F2",
+        "noSample": true
+      }
+    },
+    {
+      "photoSlots": [
+        {
+          "x": 648,
+          "y": 70,
+          "width": 504,
+          "height": 414
+        },
+        {
+          "x": 648,
+          "y": 520,
+          "width": 504,
+          "height": 414
+        },
+        {
+          "x": 648,
+          "y": 970,
+          "width": 504,
+          "height": 414
+        }
+      ],
+      "qrSlot": {
+        "x": 1022,
+        "y": 1572,
+        "width": 130,
+        "height": 130
+      },
+      "textArea": {
+        "x": 642,
+        "y": 1480,
+        "width": 370,
+        "height": 240,
+        "align": "left",
+        "coverBg": "#FCF5F2",
+        "noSample": true
+      }
+    }
+  ]
+}

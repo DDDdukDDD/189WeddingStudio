@@ -29,9 +29,15 @@ import { FrameBuilderModal } from "./components/FrameBuilderModal";
 import { PrintPreviewModal } from "./components/PrintPreviewModal";
 import { LoginScreen } from "./components/LoginScreen";
 import { SlotEditor } from "./components/SlotEditor";
-import { ThemeMenu } from "./components/ThemeMenu";
 import { markWide } from "../../guest-web/src/lib/wide";
 import { Rail, type RailItem } from "../../guest-web/src/studio/Rail";
+import { ToneFilters } from "../../guest-web/src/studio/ToneFilters";
+import { FrameChoices } from "../../guest-web/src/studio/FrameChoices";
+import { Icon } from "../../guest-web/src/studio/Icon";
+import { usePhotoKeys } from "../../guest-web/src/studio/keys";
+import { PhotoRows } from "../../guest-web/src/studio/PhotoRows";
+import { Slider } from "../../guest-web/src/studio/Slider";
+import { TopBar } from "../../guest-web/src/studio/TopBar";
 import { Sections, type SectionChange } from "../../guest-web/src/studio/Sections";
 import { PrepPane } from "../../guest-web/src/studio/PrepPane";
 import { UndoButtons, useUndo } from "../../guest-web/src/studio/Undo";
@@ -49,29 +55,6 @@ type JobFilter = "all" | "awaiting" | "pending" | "done" | "failed";
 type PhotoPrintFilter = "all" | "unprinted" | "printed" | "flagged";
 
 const DEFAULT_ADJ = DEFAULT_CROP;
-
-const PHOTO_LAB_PRESETS: Array<{ id: string; label: string; value: PhotoLabSettings }> = [
-  {
-    id: "natural",
-    label: "ไม่ปรับ",
-    value: { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0, skin: 0 },
-  },
-  {
-    id: "korean",
-    label: "ผิวนุ่ม",
-    value: { brightness: 10, contrast: -6, warmth: -2, saturation: -8, softGlow: 14, skin: 50 },
-  },
-  {
-    id: "bright",
-    label: "สว่างใส",
-    value: { brightness: 12, contrast: 4, warmth: 4, saturation: 0, softGlow: 10, skin: 20 },
-  },
-  {
-    id: "film",
-    label: "ฟิล์มอุ่น",
-    value: { brightness: 4, contrast: 8, warmth: 16, saturation: -6, softGlow: 8, skin: 0 },
-  },
-];
 
 const LAB_SLIDERS = [
   ["brightness", "ความสว่าง", 30],
@@ -1273,18 +1256,6 @@ export default function App() {
         }
         return;
       }
-      if (
-        e.key === "Enter" &&
-        !isTyping &&
-        mode === "operator" &&
-        !previewOpen &&
-        !settingsOpen &&
-        !spotlightOpen &&
-        filledCount === requiredSlots &&
-        !submitting
-      ) {
-        handleComposeAndPrint();
-      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -1368,6 +1339,23 @@ export default function App() {
   const isOperatorRole = userRole === "operator";
   const isWorkMode = (mode === "operator" || mode === "cowork") && !kioskLocked;
 
+  usePhotoKeys({
+    active:
+      isWorkMode &&
+      view === "photos" &&
+      !activeJob &&
+      !lightboxPhoto &&
+      !previewOpen &&
+      !settingsOpen &&
+      !spotlightOpen &&
+      !wizardOpen &&
+      !submitting,
+    single: requiredSlots === 1 && !moving,
+    onEnter: () => {
+      if (!moving && filledCount > 0) void handleComposeAndPrint();
+    },
+  });
+
   if (!authChecked) return null;
 
   if (authStatus && authStatus.authRequired && !authStatus.authenticated) {
@@ -1421,11 +1409,9 @@ export default function App() {
   if (isOperatorRole) {
     menu.push({ id: "events", icon: "events", label: "งาน" });
     menu.push({ id: "prep", icon: "prep", label: "เตรียมงาน" });
-    menu.push({ id: "settings", icon: "settings", label: "ตั้งค่า" });
   }
   const goTo = (id: string) => {
     if (id === "events") return openSettingsTab("event");
-    if (id === "settings") return openSettingsTab("printer");
     if (!isWorkMode) switchMode("operator");
     setSettingsOpen(false);
     setView(id as typeof view);
@@ -1501,56 +1487,27 @@ export default function App() {
 
   return (
     <div className={kioskLocked ? "page team onsite solo" : "page team onsite"}>
-      {!kioskLocked && (
-        <Rail
-          items={menu}
-          current={
-            settingsOpen
-              ? settingsTab === "event"
-                ? "events"
-                : "settings"
-              : isWorkMode
-                ? view
-                : ""
-          }
-          onGo={goTo}
-        />
-      )}
-      <div className="stage">
-        <header>
-          {isOperatorRole && !kioskLocked ? (
-            <button
-              type="button"
-              className="which"
-              title="ดูงานทั้งหมด"
-              onClick={() => openSettingsTab("event")}
-            >
-              {activeEvent?.name || "189 Wedding Studio"}
-            </button>
-          ) : (
-            <div className="serif which">{activeEvent?.name || "189 Wedding Studio"}</div>
-          )}
-
-          {isWorkMode && isOperatorRole && (
-            <HealthPopover
-              health={health}
-              connected={connected}
-              onCopyUrl={handleCopyUrl}
-              onOpenSettings={() => openSettingsTab("printer")}
-              onRetrySync={handleRetrySync}
-            />
-          )}
-          {isWorkMode && !isOperatorRole && !station.ok && !connected && (
-            <span className="bad small" role="status">
-              {station.text}
-            </span>
-          )}
-          {!kioskLocked && <ThemeMenu />}
-          {kioskLocked ? (
+      <ToneFilters />
+      <TopBar
+        role={kioskLocked ? undefined : isOperatorRole ? "โต๊ะหลัก" : "ผู้ช่วย"}
+        settings={
+          isOperatorRole && !kioskLocked
+            ? {
+                current: settingsOpen && settingsTab !== "event",
+                onOpen: () => openSettingsTab("printer"),
+              }
+            : undefined
+        }
+        onSignOut={
+          authStatus?.authRequired || authStatus?.configured.operator
+            ? () => void handleLogout()
+            : undefined
+        }
+        extra={
+          kioskLocked ? (
             <button
               type="button"
               className="small mute"
-              style={{ marginLeft: "auto" }}
               onClick={() => {
                 if (userRole === "sharing") {
                   if (window.confirm("ออกจากจอแขกใช่ไหม")) void handleLogout();
@@ -1566,14 +1523,53 @@ export default function App() {
               ทีมงาน
             </button>
           ) : (
-            (authStatus?.authRequired || authStatus?.configured.operator) && (
-              <button type="button" className="small mute" onClick={() => void handleLogout()}>
-                ออก
-              </button>
+            isWorkMode &&
+            isOperatorRole && (
+              <HealthPopover
+                health={health}
+                connected={connected}
+                onCopyUrl={handleCopyUrl}
+                onOpenSettings={() => openSettingsTab("printer")}
+                onRetrySync={handleRetrySync}
+              />
             )
-          )}
-        </header>
-
+          )
+        }
+      >
+        {isOperatorRole && !kioskLocked ? (
+          <button
+            type="button"
+            className="which"
+            title="ดูงานทั้งหมด"
+            onClick={() => openSettingsTab("event")}
+          >
+            {activeEvent?.name || "189 Wedding Studio"}
+          </button>
+        ) : (
+          <div className="serif which">{activeEvent?.name || "189 Wedding Studio"}</div>
+        )}
+        {isWorkMode && !isOperatorRole && !station.ok && !connected && (
+          <span className="bad small" role="status">
+            {station.text}
+          </span>
+        )}
+      </TopBar>
+      {!kioskLocked && (
+        <Rail
+          items={menu}
+          current={
+            settingsOpen
+              ? settingsTab === "event"
+                ? "events"
+                : ""
+              : isWorkMode
+                ? view
+                : ""
+          }
+          onGo={goTo}
+        />
+      )}
+      <div className="stage">
         <div>{notes}</div>
 
         {isWorkMode && view === "prep" && isOperatorRole && (
@@ -1595,7 +1591,12 @@ export default function App() {
                 studio: () => setView("photos"),
               },
             )}
-          />
+          >
+            <a className="first" href="/start?mode=print" target="_blank" rel="noreferrer">
+              <b>วิธีต่ออุปกรณ์และติดตั้ง ทีละขั้น</b>
+              <span>กล้อง เครื่องพิมพ์ โปรแกรม และลองใช้จริงหนึ่งรอบ</span>
+            </a>
+          </PrepPane>
         )}
 
         {isWorkMode && view === "photos" && (
@@ -1653,30 +1654,33 @@ export default function App() {
               >
                 <div className="tools">
                   {photos.length > hiddenCount && (
-                    <button type="button" className="txt" onClick={handleFillLatest}>
-                      {requiredSlots > 1 ? `${requiredSlots} รูปล่าสุด` : "รูปล่าสุด"}
+                    <button type="button" className="ico" onClick={handleFillLatest}>
+                      <Icon name="latest" />
+                      <span className="wordy">{requiredSlots > 1 ? `${requiredSlots} รูปล่าสุด` : "รูปล่าสุด"}</span>
                     </button>
                   )}
                   {window.matchMedia("(pointer: coarse)").matches && (
                     <button
                       type="button"
-                      className="txt"
+                      className="ico"
                       onClick={() => cameraInputRef.current?.click()}
                     >
-                      ถ่ายรูป
+                      <Icon name="camera" />
+                      <span className="wordy">ถ่ายรูป</span>
                     </button>
                   )}
                   <button
                     type="button"
-                    className="txt"
+                    className="ico add"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    เพิ่มรูป
+                    <Icon name="plus" />
+                    <span className="wordy">เพิ่มรูป</span>
                   </button>
                   {photos.length > 0 && (
                     <button
                       type="button"
-                      className="txt"
+                      className="ico"
                       aria-expanded={findOpen}
                       onClick={() => {
                         if (findOpen) {
@@ -1687,7 +1691,8 @@ export default function App() {
                         setFindOpen(!findOpen);
                       }}
                     >
-                      {findOpen ? "เลิกค้นหา" : "ค้นหา"}
+                      <Icon name={findOpen ? "close" : "search"} />
+                      <span className="wordy">{findOpen ? "เลิกค้นหา" : "ค้นหา"}</span>
                     </button>
                   )}
                 </div>
@@ -1776,13 +1781,12 @@ export default function App() {
                   <h2>ไม่มีรูปในส่วนนี้</h2>
                 </div>
               ) : (
-                <div className="shots">
-                  {visiblePhotos.map((photo) => {
+                <PhotoRows items={visiblePhotos}>
+                  {(photo, onLoad) => {
                     const at = (moving || slots).indexOf(photo.id);
                     const flag = photo.qualityFlags?.[0];
                     return (
                       <div
-                        key={photo.id}
                         className="tile"
                         draggable={!photo.hidden}
                         onDragStart={(e) => {
@@ -1813,11 +1817,12 @@ export default function App() {
                             alt=""
                             loading="lazy"
                             decoding="async"
+                            onLoad={onLoad}
                           />
                           {photo.hidden ? (
                             <i className="used">แตะเพื่อนำกลับ</i>
                           ) : at >= 0 ? (
-                            <i>{!moving && requiredSlots > 1 ? `รูปที่ ${at + 1}` : "เลือกแล้ว"}</i>
+                            <i className="pin">{!moving && requiredSlots > 1 ? at + 1 : "✓"}</i>
                           ) : newPhotoIds.has(photo.id) ? (
                             <i>ใหม่</i>
                           ) : (photo.usedCount ?? 0) > 0 ? (
@@ -1839,8 +1844,8 @@ export default function App() {
                         )}
                       </div>
                     );
-                  })}
-                </div>
+                  }}
+                </PhotoRows>
               )}
             </section>
 
@@ -1905,19 +1910,17 @@ export default function App() {
                             [
                               "frame",
                               "กรอบ",
-                            <div className="frames" role="group" aria-label="กรอบ">
-                              {templates.map((t) => (
-                                <button
-                                  type="button"
-                                  key={t.id}
-                                  aria-pressed={t.id === settings.activeTemplateId}
-                                  onClick={() => void saveCard({ activeTemplateId: t.id })}
-                                >
-                                  <img src={`${ENGINE_URL}${t.frameUrl}`} alt="" />
-                                  {t.name}
-                                </button>
-                              ))}
-                            </div>,
+                            <FrameChoices
+                              frames={templates.map((t) => ({ ...t, art: `${ENGINE_URL}${t.frameUrl}` }))}
+                              value={settings.activeTemplateId}
+                              onChange={(id) => void saveCard({ activeTemplateId: id })}
+                              photos={slots.flatMap((id, i) => {
+                                const p = id && photosById.get(id);
+                                return p ? [{ src: `${ENGINE_URL}${p.thumbUrl}`, at: adjustments[i] }] : [];
+                              })}
+                              tone={photoFilter}
+                              title={settings.branding.title}
+                            />,
                             ] as [string, string, React.ReactNode],
                           ]
                         : []),
@@ -1986,38 +1989,17 @@ export default function App() {
                           />
                           <div>
                             {LAB_SLIDERS.map(([key, label, max]) => (
-                              <label className="slide" key={key}>
-                                {label}
-                                <input
-                                  id={`lab-${key}`}
-                                  type="range"
-                                  min={key === "softGlow" || key === "skin" ? 0 : -max}
-                                  step={key === "skin" ? 10 : 1}
-                                  max={max}
-                                  value={photoLab[key]}
-                                  onChange={(e) =>
-                                    setPhotoLab((prev) => ({
-                                      ...prev,
-                                      [key]: Number(e.target.value),
-                                    }))
-                                  }
-                                />
-                                <span>{photoLab[key]}</span>
-                              </label>
-                            ))}
-                          </div>
-                          <div className="opts" role="group" aria-label="ชุดปรับสี">
-                            {PHOTO_LAB_PRESETS.map((pr) => (
-                              <button
-                                key={pr.id}
-                                type="button"
-                                aria-pressed={LAB_SLIDERS.every(
-                                  ([k]) => photoLab[k] === pr.value[k],
-                                )}
-                                onClick={() => setPhotoLab({ ...pr.value })}
-                              >
-                                {pr.label}
-                              </button>
+                              <Slider
+                                key={key}
+                                id={`lab-${key}`}
+                                label={label}
+                                min={key === "softGlow" || key === "skin" ? 0 : -max}
+                                max={max}
+                                step={key === "skin" ? 10 : 1}
+                                rest={0}
+                                value={photoLab[key]}
+                                onChange={(v) => setPhotoLab((prev) => ({ ...prev, [key]: v }))}
+                              />
                             ))}
                           </div>
                           <div className="links">
@@ -2030,6 +2012,19 @@ export default function App() {
                               onPointerCancel={() => setComparingOriginal(false)}
                             >
                               กดค้างดูก่อนปรับ
+                            </button>
+                            <button
+                              type="button"
+                              className="txt"
+                              disabled={
+                                photoFilter === "original" && LAB_SLIDERS.every(([k]) => !photoLab[k])
+                              }
+                              onClick={() => {
+                                setPhotoFilter("original");
+                                setPhotoLab({ ...DEFAULT_PHOTO_LAB });
+                              }}
+                            >
+                              คืนค่าเดิม
                             </button>
                             {isOperatorRole && (
                               <button

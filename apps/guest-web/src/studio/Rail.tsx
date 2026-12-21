@@ -3,7 +3,6 @@ const ICONS = {
   sent: <path d="M21 3 10 14M21 3l-7 18-4-7-7-4z" />,
   events: <><rect x="3" y="5" width="18" height="16" /><path d="M3 10h18M8 2v5M16 2v5" /></>,
   prep: <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>,
-  settings: <><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="3" /><circle cx="8" cy="17" r="3" /></>,
 };
 
 export interface RailItem {
@@ -18,12 +17,10 @@ export interface RailItem {
 export function Rail(props: { items: RailItem[]; current: string; onGo: (id: string) => void }) {
   return (
     <nav className="rail" aria-label="เมนูหลัก">
-      <b aria-hidden="true">189</b>
       {props.items.map((m) => (
         <button
           type="button"
           key={m.id}
-          className={m.icon === "settings" ? "end" : undefined}
           aria-current={props.current === m.id ? "page" : undefined}
           onClick={() => props.onGo(m.id)}
         >

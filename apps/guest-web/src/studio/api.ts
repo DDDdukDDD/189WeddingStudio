@@ -33,6 +33,8 @@ export interface Photo {
   filename: string;
   url: string;
   thumbUrl: string;
+  width?: number;
+  height?: number;
 }
 
 export interface Strip {
