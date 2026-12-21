@@ -1,23 +1,58 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
-/** Card tools under the preview. Tapping the open tab folds them away and gives the card the room. */
+/** Wide enough for tools beside the card as well as under it. The same line is drawn in styles.css. */
+const ROOMY = "(min-width: 1100px) and (min-height: 600px) and (orientation: landscape)";
+
+function useRoomy() {
+  const [roomy, setRoomy] = useState(() => window.matchMedia(ROOMY).matches);
+  useEffect(() => {
+    const m = window.matchMedia(ROOMY);
+    const on = () => setRoomy(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return roomy;
+}
+
+/**
+ * Card tools. With room, the `first` tab stays open beside the card and the others go under it;
+ * otherwise all share one box, and tapping the open tab folds it away.
+ */
 export function Tools(props: { tabs: Array<[id: string, label: string, body: ReactNode]>; first: string }) {
+  const roomy = useRoomy();
   const [open, setOpen] = useState<string | null>(() =>
     window.matchMedia("(max-width: 640px)").matches ? null : props.first
   );
-  const tap = (id: string) => setOpen((was) => (was === id ? null : id));
-  const body = props.tabs.find(([id]) => id === open)?.[2];
+  const beside = roomy ? props.tabs.find(([id]) => id === props.first) : undefined;
+  const tabs = props.tabs.filter((t) => t !== beside);
+  // What was open may have moved beside the card.
+  const shown = beside && open === props.first ? tabs[0]?.[0] : open;
+  const body = tabs.find(([id]) => id === shown)?.[2];
   return (
-    <div className="panel">
-      <div className="tabs">
-        {props.tabs.map(([id, label]) => (
-          <button type="button" key={id} aria-expanded={id === open} onClick={() => tap(id)}>
-            {label}
-          </button>
-        ))}
+    <>
+      {beside && (
+        <section className="panel side" aria-label={beside[1]}>
+          <h3>{beside[1]}</h3>
+          <div className="body">{beside[2]}</div>
+        </section>
+      )}
+      <div className="panel">
+        <div className="tabs">
+          {tabs.map(([id, label]) => (
+            <button
+              type="button"
+              key={id}
+              aria-expanded={id === shown}
+              onClick={() => setOpen(id === shown ? null : id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {body && <div className="body">{body}</div>}
       </div>
-      {body && <div className="body">{body}</div>}
-    </div>
+    </>
   );
 }
 

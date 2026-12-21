@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyMatrix, toneMatrix, type CloudPhotoLab } from "../src/lib/tone.ts";
 import { zip } from "../src/lib/zip.ts";
+import { DEFAULT_CROP, placePhoto } from "../../../packages/shared/src/crop.ts";
 import { smoothSkin } from "../../../packages/shared/src/skin.ts";
 
 const none: CloudPhotoLab = { brightness: 0, contrast: 0, warmth: 0, saturation: 0, softGlow: 0, skin: 0 };
@@ -67,4 +68,19 @@ test("the album download is a zip that other programs can read", async () => {
   const second = index + 46 + 5;
   assert.equal(out.getUint32(second), 0x504b0102);
   assert.equal(out.getUint32(out.getUint32(second + 42, true)), 0x504b0304);
+});
+
+test("an upright photo keeps its heads, and the chosen part always fills the slot", () => {
+  const tall = placePhoto(1600, 2400, 1110, 1390, DEFAULT_CROP);
+  const cut = -tall.y / tall.height;
+  assert.ok(cut < 0.03, `only a sliver may go from the top, was ${cut}`);
+  for (const zoom of [1, 1.7])
+    for (const offsetX of [-1, 0, 1])
+      for (const offsetY of [-1, 0, 1])
+        for (const [w, h] of [[1600, 2400], [2400, 1600]]) {
+          const p = placePhoto(w, h, 1110, 1390, { offsetX, offsetY, zoom });
+          assert.ok(p.x < 0.01 && p.y < 0.01 && p.x + p.width > 1109.99 && p.y + p.height > 1389.99);
+        }
+  const whole = placePhoto(1600, 2400, 1110, 1390, { ...DEFAULT_CROP, fit: "contain" });
+  assert.ok(whole.x > -0.01 && whole.y > -0.01 && whole.height <= 1390.01);
 });

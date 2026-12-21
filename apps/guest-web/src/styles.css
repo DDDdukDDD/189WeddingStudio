@@ -164,7 +164,8 @@ progress::-moz-progress-bar { background: var(--acc); }
 .album footer .links { justify-content: center; }
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(164px, 30%), 1fr)); gap: 6px; }
 .shots button { position: relative; aspect-ratio: 1; overflow: hidden; background: var(--wall); }
-.shots img { width: 100%; height: 100%; object-fit: cover; }
+/* The whole photo, so nobody's head is cut off while choosing. */
+.shots img { width: 100%; height: 100%; object-fit: contain; }
 .shots [aria-pressed="true"] { outline: 3px solid var(--acc); outline-offset: -3px; }
 .shots i { position: absolute; left: 0; bottom: 0; background: var(--acc); color: var(--bg); font-style: normal; font-size: 14px; padding: 2px 10px; }
 .make { background: var(--wall); border-left: 1px solid var(--line); display: grid; grid-template-rows: minmax(0, 1fr) auto auto; --tools: clamp(176px, 24dvh, 330px); }
@@ -180,7 +181,7 @@ progress::-moz-progress-bar { background: var(--acc); }
 .tones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .tones button { display: grid; gap: 4px; font-size: 14px; }
 .tones span { display: block; height: 56px; background: var(--wall); overflow: hidden; }
-.tones img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+.tones img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
 .tones [aria-pressed="true"] { font-weight: 500; }
 .tones [aria-pressed="true"] span { outline: 3px solid var(--acc); outline-offset: -3px; }
 .foot { display: grid; gap: 4px; padding: 10px 20px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
@@ -234,6 +235,25 @@ dialog form, dialog .stack { display: grid; gap: 14px; }
 .slide { display: grid; grid-template-columns: 92px 1fr 34px; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
 .slide input { width: 100%; accent-color: var(--acc); }
 .toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; background: var(--ink); color: var(--bg); padding: 12px 20px; max-width: 92vw; }
+
+/* Room for both: colour beside the card, frame, crop and words under it. Tools.tsx draws the same line. */
+@media (min-width: 1100px) and (min-height: 600px) and (orientation: landscape) {
+  .work { grid-template-columns: clamp(330px, calc(80vw - 604px), 760px) minmax(0, 1fr); }
+  .make { grid-template-columns: minmax(0, 1fr) clamp(280px, 21vw, 360px); grid-template-rows: minmax(0, 1fr) auto auto; --tools: 228px; }
+  .bar { flex-wrap: wrap; }
+  .bar .opts { flex: 1 1 190px; min-width: 0; }
+  .make .sheet { grid-area: 1 / 1; }
+  .make .panel { grid-area: 2 / 1 / 4 / 2; border-top: 1px solid var(--line); }
+  .make .side { grid-area: 1 / 2 / 3 / 3; border: solid var(--line); border-width: 0 0 0 1px; display: grid; grid-template-rows: auto minmax(0, 1fr); /* scrolls inside instead of stretching the screen */ contain: size; }
+  .make .side .opts { flex-wrap: wrap; }
+  .make .side h3 { padding: 14px 20px 0; }
+  .make .side .body { height: auto; }
+  .make .side .tones { grid-template-columns: repeat(2, 1fr); gap: 12px 8px; }
+  .make .side .tones span { height: 84px; }
+  .make .foot { grid-area: 3 / 2; border-left: 1px solid var(--line); }
+  .make .panel .frames img { height: 118px; }
+  .shots { grid-template-columns: repeat(3, 1fr); }
+}
 
 /* Upright tablets and phones: menu at the bottom, card and tools above the photos. */
 @media (max-width: 1023px), (orientation: portrait) {

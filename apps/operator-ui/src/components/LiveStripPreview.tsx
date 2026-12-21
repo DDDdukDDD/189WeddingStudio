@@ -7,6 +7,7 @@ import {
   type RawPhotoRecord,
   type SlotAdjustment,
   type TemplateConfig,
+  DEFAULT_CROP,
 } from "@backdrop/shared";
 import { IconPlus, IconQr } from "./Icons";
 
@@ -267,7 +268,7 @@ export const LiveStripPreview: React.FC<LiveStripPreviewProps> = ({
         {photoSlots.map((rect, idx) => {
           const photoId = slots[idx] ?? null;
           const photo = photoId ? photosById.get(photoId) : null;
-          const adj = adjustments[idx] ?? { offsetX: 0, offsetY: 0, zoom: 1, fit: "cover" };
+          const adj = adjustments[idx] ?? DEFAULT_CROP;
           const isContain = adj.fit === "contain";
           const posX = 50 + adj.offsetX * 50;
           const posY = 50 + adj.offsetY * 50;

@@ -1,4 +1,6 @@
 export { smoothSkin } from "./skin.js";
+export { DEFAULT_CROP, placePhoto, type SlotAdjustment } from "./crop.js";
+import type { SlotAdjustment } from "./crop.js";
 
 export interface SlotRect {
   x: number;
@@ -41,13 +43,6 @@ export const DEFAULT_PHOTO_LAB: PhotoLabSettings = {
   softGlow: 0,
   skin: 0,
 };
-
-export interface SlotAdjustment {
-  offsetX: number; // -1 (left) .. 1 (right)
-  offsetY: number; // -1 (top) .. 1 (bottom)
-  zoom: number; // 1 .. 2.5
-  fit?: "cover" | "contain";
-}
 
 export interface EventBranding {
   title: string;

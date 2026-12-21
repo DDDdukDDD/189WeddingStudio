@@ -11,6 +11,10 @@
 .zoom { position: absolute; top: 4px; right: 4px; width: 44px; display: grid; place-items: center; background: var(--bg); }
 .panel.slot { grid-row: span 2; }
 .panel.slot .body { height: auto; }
+@media (min-width: 1100px) and (min-height: 600px) and (orientation: landscape) {
+  .make .sheet:has(+ .slot) { grid-row: 1 / 4; }
+  .make .panel.slot { grid-area: 1 / 2 / 4 / 3; border: 0; border-left: 1px solid var(--line); overflow-y: auto; }
+}
 .onsite .shots i.flag { left: auto; right: 0; background: var(--bg); color: var(--bad); }
 .onsite .shots i.used { background: var(--bg); color: var(--ink); }
 .onsite .shots button.off img { opacity: 0.35; }

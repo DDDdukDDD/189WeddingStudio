@@ -1,5 +1,5 @@
 import React from "react";
-import type { SlotAdjustment } from "@backdrop/shared";
+import { DEFAULT_CROP, type SlotAdjustment } from "@backdrop/shared";
 
 const AXES = [
   ["zoom", "ซูม", 1, 2.2],
@@ -29,7 +29,7 @@ export const SlotEditor: React.FC<{
         <button
           type="button"
           aria-pressed={contain}
-          onClick={() => onChange({ offsetX: 0, offsetY: 0, zoom: 1, fit: "contain" })}
+          onClick={() => onChange({ ...DEFAULT_CROP, fit: "contain" })}
         >
           เห็นครบทั้งรูป
         </button>

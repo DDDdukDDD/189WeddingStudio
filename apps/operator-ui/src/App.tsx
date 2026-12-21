@@ -17,6 +17,7 @@ import {
   type StudioSettings,
   type TemplateConfig,
   type TemplateSummary,
+  DEFAULT_CROP,
 } from "@backdrop/shared";
 import { IconExpand, IconUnlock } from "./components/Icons";
 import { LiveStripPreview } from "./components/LiveStripPreview";
@@ -47,7 +48,7 @@ type AppMode = "operator" | "cowork" | "gallery";
 type JobFilter = "all" | "awaiting" | "pending" | "done" | "failed";
 type PhotoPrintFilter = "all" | "unprinted" | "printed" | "flagged";
 
-const DEFAULT_ADJ: SlotAdjustment = { offsetX: 0, offsetY: 0, zoom: 1, fit: "cover" };
+const DEFAULT_ADJ = DEFAULT_CROP;
 
 const PHOTO_LAB_PRESETS: Array<{ id: string; label: string; value: PhotoLabSettings }> = [
   {
@@ -1899,11 +1900,11 @@ export default function App() {
                   <Tools
                     first="color"
                     tabs={[
-                      [
-                        "frame",
-                        "กรอบ",
-                        <>
-                          {isOperatorRole && (
+                      ...(isOperatorRole
+                        ? [
+                            [
+                              "frame",
+                              "กรอบ",
                             <div className="frames" role="group" aria-label="กรอบ">
                               {templates.map((t) => (
                                 <button
@@ -1916,8 +1917,15 @@ export default function App() {
                                   {t.name}
                                 </button>
                               ))}
-                            </div>
-                          )}
+                            </div>,
+                            ] as [string, string, React.ReactNode],
+                          ]
+                        : []),
+                      [
+                        "place",
+                        "จัดรูป",
+                        <>
+                          {filledCount === 0 && <p className="mute">แตะรูปก่อน</p>}
                           {filledCount > 0 && (
                             <div className="row">
                               <div className="opts" role="group" aria-label="การวางรูป">

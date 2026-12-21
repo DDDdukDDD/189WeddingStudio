@@ -20,6 +20,7 @@ import {
 import { CardTools } from "./CardTools";
 import { LoadMore } from "./LoadMore";
 import { Progress } from "./Progress";
+import type { SlotAdjustment } from "../../../../packages/shared/src/crop";
 import type { Sent } from "./QrView";
 import { Sections, type SectionChange } from "./Sections";
 import { printerText } from "./SentPane";
@@ -50,6 +51,7 @@ export function PhotosPane(props: {
   const [picked, setPicked] = useState<Photo[]>([]);
   const [templateId, setTemplateId] = useState(event.templateId);
   const [fit, setFit] = useState<"cover" | "contain">("cover");
+  const [crops, setCrops] = useState<Record<string, SlotAdjustment>>({});
   const [tone, setTone] = useState<CloudPhotoFilter>("original");
   const [lab, setLab] = useState(DEFAULT_CLOUD_LAB);
   const [words, setWords] = useState({
@@ -84,10 +86,11 @@ export function PhotosPane(props: {
     });
   }, [event.templateId, event.title, event.name, event.subtitle, event.dateText, event.footerText]);
 
-  const history = useUndo({ templateId, fit, tone, lab, words }, (was) => {
+  const history = useUndo({ templateId, fit, crops, tone, lab, words }, (was) => {
     setTemplateId(was.templateId);
     setPicked((p) => p.slice(-getCloudTemplate(was.templateId).photosRequired));
     setFit(was.fit);
+    setCrops(was.crops);
     setTone(was.tone);
     setLab(was.lab);
     setWords(was.words);
@@ -114,6 +117,7 @@ export function PhotosPane(props: {
       template,
       photoUrls: picked.map((p) => p.url),
       fit,
+      crops: picked.map((p) => crops[p.id]),
       filter: tone,
       photoLab: lab,
       branding: {
@@ -124,7 +128,7 @@ export function PhotosPane(props: {
         watermarkText: event.watermarkEnabled ? event.studioCredit : "",
       },
     }),
-    [template, picked, fit, tone, lab, words, event.watermarkEnabled, event.studioCredit]
+    [template, picked, fit, crops, tone, lab, words, event.watermarkEnabled, event.studioCredit]
   );
 
   useEffect(() => {
@@ -453,6 +457,9 @@ export function PhotosPane(props: {
           }}
           fit={fit}
           onFit={setFit}
+          picked={picked}
+          crops={crops}
+          onCrop={(id, at) => setCrops((old) => ({ ...old, [id]: at }))}
           tone={tone}
           onTone={setTone}
           words={words}

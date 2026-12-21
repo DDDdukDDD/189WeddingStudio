@@ -7,6 +7,7 @@ import type {
   SlotAdjustment,
   TemplateConfig,
 } from "@backdrop/shared";
+import { DEFAULT_CROP } from "@backdrop/shared";
 import { BrandingSvgOverlay, buildCombinedCssFilter, previewSrc } from "./LiveStripPreview";
 import { IconQr, IconX } from "./Icons";
 
@@ -116,12 +117,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
             {photoSlots.map((rect, idx) => {
               const photoId = slots[idx] ?? null;
               const photo = photoId ? photosById.get(photoId) : null;
-              const adj = adjustments[idx] ?? {
-                offsetX: 0,
-                offsetY: 0,
-                zoom: 1,
-                fit: "cover",
-              };
+              const adj = adjustments[idx] ?? DEFAULT_CROP;
               const isContain = adj.fit === "contain";
               const posX = 50 + adj.offsetX * 50;
               const posY = 50 + adj.offsetY * 50;

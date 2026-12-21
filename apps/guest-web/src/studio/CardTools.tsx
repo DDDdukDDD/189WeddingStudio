@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DEFAULT_CROP, type SlotAdjustment } from "../../../../packages/shared/src/crop";
 import type { CloudPhotoFilter, CloudPhotoLab } from "../lib/canvasComposer";
 import { CLOUD_TEMPLATES } from "../lib/templates";
 import type { Photo } from "./api";
@@ -19,6 +20,12 @@ const SLIDERS = [
   ["skin", "ผิวเนียน", 100],
 ] as const;
 
+const AXES = [
+  ["zoom", "ซูม", 1, 2.2],
+  ["offsetX", "ซ้าย ขวา", -1, 1],
+  ["offsetY", "บน ล่าง", -1, 1],
+] as const;
+
 interface Words {
   title: string;
   subtitle: string;
@@ -30,6 +37,10 @@ export function CardTools(props: {
   onTemplate: (id: string) => void;
   fit: "cover" | "contain";
   onFit: (f: "cover" | "contain") => void;
+  /** Photos on the card, in slot order, and which part of each one shows. */
+  picked: Photo[];
+  crops: Record<string, SlotAdjustment>;
+  onCrop: (id: string, at: SlotAdjustment) => void;
   tone: CloudPhotoFilter;
   onTone: (t: CloudPhotoFilter) => void;
   words: Words;
@@ -46,6 +57,9 @@ export function CardTools(props: {
   const { fit, words, lab, photo } = props;
   const [confirm, setConfirm] = useState(false);
   useEffect(() => setConfirm(false), [photo?.id]);
+  const [cropping, setCropping] = useState("");
+  const target = props.picked.find((p) => p.id === cropping) || photo;
+  const at = (target && props.crops[target.id]) || DEFAULT_CROP;
   const word = (key: keyof Words, max: number) => ({
     id: `card-${key}`,
     value: words[key],
@@ -68,25 +82,62 @@ export function CardTools(props: {
           </button>
         ))}
       </div>
-      <div className="opts" role="group" aria-label="การวางรูป">
-        <button aria-pressed={fit === "cover"} onClick={() => props.onFit("cover")}>
-          เต็มกรอบ
-        </button>
-        <button aria-pressed={fit === "contain"} onClick={() => props.onFit("contain")}>
-          เห็นครบทั้งรูป
-        </button>
+    </>
+  );
+
+  const place = !target ? (
+    <p className="mute">แตะรูปก่อน</p>
+  ) : (
+    <>
+      <div className="row">
+        <div className="opts" role="group" aria-label="การวางรูป">
+          <button aria-pressed={fit === "cover"} onClick={() => props.onFit("cover")}>
+            เต็มกรอบ
+          </button>
+          <button aria-pressed={fit === "contain"} onClick={() => props.onFit("contain")}>
+            เห็นครบทั้งรูป
+          </button>
+        </div>
+        {photo && props.canEditEvent && (
+          <div className="links">
+            <button className="txt small" onClick={() => void props.onPhoto("cover", photo)}>
+              ใช้รูปนี้เป็นปกอัลบั้ม
+            </button>
+            <button
+              className="txt small bad"
+              onClick={() => (confirm ? void props.onPhoto("delete", photo) : setConfirm(true))}
+            >
+              {confirm ? "แตะอีกครั้งเพื่อลบถาวร" : "ลบรูปนี้"}
+            </button>
+          </div>
+        )}
       </div>
-      {photo && props.canEditEvent && (
-        <div className="links">
-          <button className="txt small" onClick={() => void props.onPhoto("cover", photo)}>
-            ใช้รูปนี้เป็นปกอัลบั้ม
-          </button>
-          <button
-            className="txt small bad"
-            onClick={() => (confirm ? void props.onPhoto("delete", photo) : setConfirm(true))}
-          >
-            {confirm ? "แตะอีกครั้งเพื่อลบถาวร" : "ลบรูปนี้"}
-          </button>
+      {fit === "cover" && (
+        <div>
+          {props.picked.length > 1 && (
+            <div className="opts" role="group" aria-label="รูปที่จะเลื่อน">
+              {props.picked.map((p, i) => (
+                <button key={p.id} aria-pressed={p.id === target.id} onClick={() => setCropping(p.id)}>
+                  รูปที่ {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
+          {AXES.map(([key, label, min, max]) => (
+            <label className="slide" key={key}>
+              {label}
+              <input
+                id={`crop-${key}`}
+                type="range"
+                min={min}
+                max={max}
+                step={0.05}
+                value={at[key]}
+                onChange={(e) => props.onCrop(target.id, { ...at, [key]: Number(e.target.value) })}
+              />
+              <span>{key === "zoom" ? `${at.zoom.toFixed(1)}×` : ""}</span>
+            </label>
+          ))}
         </div>
       )}
     </>
@@ -161,6 +212,7 @@ export function CardTools(props: {
       first="color"
       tabs={[
         ["frame", "กรอบ", frame],
+        ["place", "จัดรูป", place],
         ["color", "สี", color],
         ["text", "ข้อความ", text],
       ]}

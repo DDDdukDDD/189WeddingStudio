@@ -4,7 +4,7 @@ import sharp from "sharp";
 import QRCode from "qrcode";
 import {
   DEFAULT_PHOTO_LAB,
-  smoothSkin,
+  DEFAULT_CROP, smoothSkin,
   type EventBranding,
   type PhotoFilter,
   type PhotoLabSettings,
@@ -161,8 +161,8 @@ async function renderSlotPhoto(params: {
     matteBg = "#FAF7F2",
   } = params;
   const zoom = Math.max(1, Math.min(2.5, Number(adjustment?.zoom ?? 1)));
-  const offsetX = Math.max(-1, Math.min(1, Number(adjustment?.offsetX ?? 0)));
-  const offsetY = Math.max(-1, Math.min(1, Number(adjustment?.offsetY ?? 0)));
+  const offsetX = Math.max(-1, Math.min(1, Number(adjustment?.offsetX ?? DEFAULT_CROP.offsetX)));
+  const offsetY = Math.max(-1, Math.min(1, Number(adjustment?.offsetY ?? DEFAULT_CROP.offsetY)));
   const fitMode = adjustment?.fit === "contain" ? "contain" : "cover";
 
   let base = sharp(srcPath).rotate().toColorspace("srgb");

@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import type { CloudTemplate } from "./templates";
 
 // From source, because the website is built without building the shared package first.
+import { DEFAULT_CROP, placePhoto, type SlotAdjustment } from "../../../../packages/shared/src/crop";
 import { smoothSkin } from "../../../../packages/shared/src/skin";
 import { applyMatrix, toneMatrix, type CloudPhotoFilter, type CloudPhotoLab } from "./tone";
 
@@ -150,7 +151,7 @@ function drawSlotPhoto(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
   rect: { x: number; y: number; width: number; height: number },
-  fit: "cover" | "contain",
+  at: SlotAdjustment,
   matteBg: string,
   filter: CloudPhotoFilter,
   lab: CloudPhotoLab
@@ -160,14 +161,12 @@ function drawSlotPhoto(
 
   const srcW = img.naturalWidth || rect.width;
   const srcH = img.naturalHeight || rect.height;
-  const scale = Math[fit === "contain" ? "min" : "max"](rect.width / srcW, rect.height / srcH);
-  const drawW = srcW * scale;
-  const drawH = srcH * scale;
+  const place = placePhoto(srcW, srcH, rect.width, rect.height, at);
 
   // Only the visible part of the photo goes through colour work, never the paper around it.
-  const photo = newCanvas(Math.min(rect.width, drawW), Math.min(rect.height, drawH));
+  const photo = newCanvas(Math.min(rect.width, place.width), Math.min(rect.height, place.height));
   const { width, height } = photo.canvas;
-  photo.ctx.drawImage(img, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
+  photo.ctx.drawImage(img, Math.min(0, place.x), Math.min(0, place.y), place.width, place.height);
 
   const matrix = toneMatrix(filter, lab);
   if (matrix || lab.skin > 0) {
@@ -255,11 +254,13 @@ export async function composeStripInBrowser(params: {
   photoUrls: string[];
   guestUrl: string;
   fit: "cover" | "contain";
+  /** One for each photo; without it the default crop is used. */
+  crops?: Array<SlotAdjustment | undefined>;
   filter: CloudPhotoFilter;
   photoLab: CloudPhotoLab;
   branding: CloudBranding;
 }): Promise<{ printBlob: Blob; stripBlob: Blob; printDataUrl: string; stripDataUrl: string }> {
-  const { template, photoUrls, guestUrl, fit, filter, photoLab, branding } = params;
+  const { template, photoUrls, guestUrl, fit, crops = [], filter, photoLab, branding } = params;
   // Canvas does not trigger font loading, so ask for the exact faces the card uses.
   const words = `${branding.title} ${branding.subtitle} ${branding.footerText} ${branding.watermarkText || ""}`;
   await Promise.all(
@@ -288,7 +289,8 @@ export async function composeStripInBrowser(params: {
       const slot = strip.photoSlots[i];
       const url = photoUrls[i % photoUrls.length];
       const img = imgMap.get(url);
-      if (img) drawSlotPhoto(ctx, img, slot, fit, matteBg, filter, photoLab);
+      const at = { ...(crops[i % photoUrls.length] || DEFAULT_CROP), fit };
+      if (img) drawSlotPhoto(ctx, img, slot, at, matteBg, filter, photoLab);
     }
   }
 
