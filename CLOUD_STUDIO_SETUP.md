@@ -57,7 +57,7 @@
 bucket `backdrop-photos` เปิดสาธารณะเพื่อให้แขกโหลดการ์ดได้ ถ้ายังไม่ทำขั้นตอนนี้ รูปต้นฉบับจะอยู่ใน bucket เดียวกัน ชื่อไฟล์เดายาก แต่ใครได้ลิงก์ไปจะเปิดได้โดยไม่ต้องใช้รหัส
 
 1. Cloudflare Dashboard → **R2** → **Create bucket** → ตั้งชื่อ `backdrop-private` และ **อย่าเปิด** Public Access หรือ r2.dev
-2. เปิดใช้ 3 บรรทัดท้ายไฟล์ `apps/guest-web/wrangler.toml` ที่มี `R2_PRIVATE` (เอา `#` ออก) แล้ว deploy ต้องสร้าง bucket ก่อนเสมอ ไม่อย่างนั้น deploy จะไม่ผ่าน
+2. `apps/guest-web/wrangler.toml` ผูก `R2_PRIVATE` ไว้แล้ว แค่ deploy ต้องสร้าง bucket ก่อนเสมอ ไม่อย่างนั้น deploy จะไม่ผ่าน
 3. เปิด `/studio` → **ตั้งค่า** → **รูปต้นฉบับ** → **ย้ายไฟล์เก่าเข้าที่เก็บส่วนตัว** รอจนขึ้นว่าย้ายเสร็จ
 
 ตรวจผล: `/api/health` ต้องขึ้น `"privateBucketBound": true`

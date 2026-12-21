@@ -66,8 +66,10 @@ test("an expired event closes for guests and its files are removed without an ow
   await owner("POST", `/events/${a.id}/photos`, photoForm());
   const strip = (await owner("POST", `/events/${a.id}/strips`, stripForm())).data;
   sqlite.prepare(`UPDATE events SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?`).run(a.id);
+  assert.equal((await owner("GET", "/admin/stats")).data.expiredEvents, 1);
 
   assert.equal((await call("GET", `/public/photo/${strip.uuid}`)).status, 410);
+  assert.equal((await owner("GET", "/admin/stats")).data.expiredEvents, 0, "already emptied");
   assert.equal([...open.files.keys()].some((k) => k.includes(strip.uuid) || k.includes(a.id)), false);
   assert.equal(secret!.files.size, 0);
 });

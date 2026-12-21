@@ -1426,7 +1426,7 @@ export async function onRequest(context: {
         const counts = await env.DB.prepare(
           `SELECT
              (SELECT COUNT(*) FROM events WHERE studio_id = ?) AS events_count,
-             (SELECT COUNT(*) FROM events WHERE studio_id = ? AND expires_at IS NOT NULL AND expires_at < ?) AS expired_events,
+             (SELECT COUNT(*) FROM events WHERE studio_id = ? AND archived_at IS NULL AND expires_at IS NOT NULL AND expires_at < ?) AS expired_events,
              (SELECT COUNT(*) FROM source_photos p JOIN events e ON e.id = p.event_id WHERE e.studio_id = ?) AS photos_count,
              (SELECT COALESCE(SUM(p.size_bytes), 0) FROM source_photos p JOIN events e ON e.id = p.event_id WHERE e.studio_id = ? AND p.r2_key NOT LIKE 'static:%') AS photos_bytes,
              (SELECT COUNT(*) FROM strips s JOIN events e ON e.id = s.event_id WHERE e.studio_id = ? AND s.deleted_at IS NULL) AS strips_count,

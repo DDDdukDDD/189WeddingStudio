@@ -10,16 +10,17 @@ const PICTURE = /\.(jpe?g|png|webp)$/i;
 const RAW = /\.(cr[23]|arw|nef|nrw|raf|dng|rw2|orf)$/i;
 
 /** Camera programs often make a folder per day inside the one they are given. */
-async function list(dir: Dir, depth = 2, path = ""): Promise<{ pictures: Found[]; raws: string[] }> {
+async function list(dir: Dir, known?: Set<string>, depth = 2, path = ""): Promise<{ pictures: Found[]; raws: string[] }> {
   const pictures: Found[] = [];
   const raws: string[] = [];
   for await (const h of dir.values()) {
     if (h.kind === "directory") {
       if (depth === 0) continue;
-      const inside = await list(h as Dir, depth - 1, `${path}${h.name}/`);
+      const inside = await list(h as Dir, known, depth - 1, `${path}${h.name}/`);
       pictures.push(...inside.pictures);
       raws.push(...inside.raws);
     } else if (PICTURE.test(h.name)) {
+      if (known?.has(path + h.name)) continue;
       // The camera program may rename or remove a file while we look.
       const f = await (h as FileSystemFileHandle).getFile().catch(() => null);
       if (f) pictures.push({ key: `${path}${h.name}|${f.lastModified}`, handle: h as FileSystemFileHandle, size: f.size, at: f.lastModified });
@@ -60,6 +61,10 @@ export function useCameraFolder(event: StudioEvent | undefined, onAdded: () => P
     const sizes = new Map<string, number>();
     const tries = new Map<string, number>();
     const raws = new Set(oldRaws);
+    // Opening thousands of files every time is slow, so photos already sent are skipped by name.
+    // Now and then all are opened: a camera may use an old name for a new photo.
+    const known = new Set([...seen].map((k) => k.slice(0, k.lastIndexOf("|"))));
+    let round = 0;
     let busy = false;
     let over = false;
     let count = 0;
@@ -69,7 +74,7 @@ export function useCameraFolder(event: StudioEvent | undefined, onAdded: () => P
       busy = true;
       let problem = "";
       try {
-        const now = await list(dir);
+        const now = await list(dir, ++round % 10 ? known : undefined);
         for (const p of now.pictures) {
           if (over) return;
           if (seen.has(p.key)) continue;
@@ -95,6 +100,7 @@ export function useCameraFolder(event: StudioEvent | undefined, onAdded: () => P
             break;
           }
           seen.add(p.key);
+          known.add(p.key.slice(0, p.key.lastIndexOf("|")));
           keep();
           setSent(++count);
           await latest.current.onAdded();

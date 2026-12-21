@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyMatrix, toneMatrix, type CloudPhotoLab } from "../src/lib/tone.ts";
-import { zip } from "../src/lib/zip.ts";
+import { pack, zip } from "../src/lib/zip.ts";
 import { DEFAULT_CROP, placePhoto } from "../../../packages/shared/src/crop.ts";
 import { TONES } from "../../../packages/shared/src/tone.ts";
 import { smoothSkin } from "../../../packages/shared/src/skin.ts";
@@ -68,7 +68,7 @@ test("skin smoothing calms blemishes but keeps edges, other colours, and the ove
 
 test("the album download is a zip that other programs can read", async () => {
   const bytes = new TextEncoder().encode("123456789");
-  const out = new DataView(await zip([{ name: "a.jpg", bytes }, { name: "b.jpg", bytes }]).arrayBuffer());
+  const out = new DataView(await zip([pack("a.jpg", bytes), pack("b.jpg", bytes)]).arrayBuffer());
   assert.equal(out.getUint32(0), 0x504b0304);
   assert.equal(out.getUint32(14, true), 0xcbf43926); // the published CRC-32 check value
   const end = out.byteLength - 22;

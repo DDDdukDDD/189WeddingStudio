@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Home } from "./Home";
 import { accentStyle, isPast, thaiDate, type EventLook } from "./lib/guest";
 import { markWide } from "./lib/wide";
-import { zip } from "./lib/zip";
+import { pack, zip, type Packed } from "./lib/zip";
 
 export interface Album extends EventLook {
   id: string;
@@ -65,7 +65,7 @@ export function CloudAlbum({ r2PublicUrl, eventId }: { r2PublicUrl: string; even
 
   const saveAll = async () => {
     const list = album.items;
-    const files: Array<{ name: string; bytes: Uint8Array }> = [];
+    const files: Packed[] = [];
     for (let i = 0; i < list.length; i += 6) {
       setSaving(`กำลังเตรียม ${Math.min(i + 6, list.length)} จาก ${list.length}`);
       await Promise.all(
@@ -74,7 +74,7 @@ export function CloudAlbum({ r2PublicUrl, eventId }: { r2PublicUrl: string; even
           const bytes = r?.ok ? await r.arrayBuffer().catch(() => null) : null;
           // Numbered from the first card of the day.
           const n = String(list.length - i - k).padStart(4, "0");
-          if (bytes) files.push({ name: `${n}_${x.uuid}.jpg`, bytes: new Uint8Array(bytes) });
+          if (bytes) files.push(pack(`${n}_${x.uuid}.jpg`, new Uint8Array(bytes)));
         })
       );
     }
