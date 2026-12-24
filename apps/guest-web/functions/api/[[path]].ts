@@ -116,6 +116,8 @@ function isValidImageMagic(bytes: Uint8Array, mime: string): boolean {
   if (mime === "image/jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (mime === "image/png")
     return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  if (mime === "image/webp")
+    return String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
   return false;
 }
 
@@ -192,6 +194,8 @@ function mapEvent(row: any, env: Env) {
     pdpaEnabled: Boolean(row.pdpa_enabled),
     coverUrl: publicKeyUrl(row.cover_key, pub),
     logoUrl: row.logo_key && pub ? `${pub}/${row.logo_key}` : null,
+    // The card is drawn in the browser, which may only read pictures from this site.
+    logoCardUrl: row.logo_key ? `/api/events/${row.id}/logo?v=${encodeURIComponent(String(row.logo_key).split("/").pop() || "")}` : null,
     retentionDays: Number(row.retention_days ?? 30),
     expiresAt: row.expires_at || null,
     createdAt: row.created_at,
@@ -1051,6 +1055,52 @@ export async function onRequest(context: {
     }
 
     // -------- Album cover: publish one chosen photo --------
+    // -------- The company or studio logo printed on brand cards and shown to guests --------
+    const logoMatch = subPath.match(/^\/events\/([^/]+)\/logo$/);
+    if (logoMatch) {
+      const eventId = sanitizeId(logoMatch[1]);
+      const evt = await env.DB.prepare(`SELECT logo_key FROM events WHERE id = ? AND studio_id = ?`)
+        .bind(eventId, session.studioId)
+        .first<{ logo_key: string | null }>();
+      if (!evt) return json({ error: "ไม่พบงานนี้" }, 404);
+      if (method === "GET") {
+        const obj = evt.logo_key ? await env.R2.get(evt.logo_key) : null;
+        if (!obj || !obj.body) return json({ error: "ยังไม่มีโลโก้" }, 404);
+        return new Response(obj.body, {
+          headers: {
+            "Content-Type": obj.httpMetadata?.contentType || "image/png",
+            "Cache-Control": "private, max-age=604800, immutable",
+          },
+        });
+      }
+      if (session.role !== "owner") return json({ error: "เฉพาะ Owner เท่านั้นที่เปลี่ยนโลโก้ได้" }, 403);
+      let logoKey: string | null = null;
+      if (method === "POST") {
+        const form = await request.formData().catch(() => null);
+        const file = form?.get("file");
+        if (!(file instanceof File)) return json({ error: "เลือกไฟล์โลโก้ก่อน" }, 400);
+        const types: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+        const ext = types[file.type];
+        if (!ext) return json({ error: "ใช้ไฟล์ PNG, JPG หรือ WEBP" }, 415);
+        if (file.size > 4 * 1024 * 1024) return json({ error: "ไฟล์โลโก้ใหญ่เกิน 4 MB" }, 413);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!isValidImageMagic(bytes, file.type)) return json({ error: "ไฟล์นี้ไม่ใช่รูปภาพ" }, 415);
+        logoKey = `events/${eventId}/logo_${randomHex(6)}.${ext}`;
+        await env.R2.put(logoKey, bytes, {
+          httpMetadata: { contentType: file.type, cacheControl: "public, max-age=86400" },
+        });
+      } else if (method !== "DELETE") {
+        return json({ error: "Method not allowed" }, 405);
+      }
+      await env.DB.prepare(`UPDATE events SET logo_key = ? WHERE id = ?`).bind(logoKey, eventId).run();
+      if (evt.logo_key && evt.logo_key !== logoKey && evt.logo_key.startsWith(`events/${eventId}/`)) {
+        await env.R2.delete(evt.logo_key);
+      }
+      await syncAlbumToR2(env, eventId);
+      const row = await env.DB.prepare(`SELECT * FROM events WHERE id = ?`).bind(eventId).first<any>();
+      return json({ ok: true, event: mapEvent(row, env) });
+    }
+
     const coverMatch = subPath.match(/^\/events\/([^/]+)\/cover$/);
     if (method === "POST" && coverMatch) {
       if (session.role !== "owner") return json({ error: "เฉพาะ Owner เท่านั้นที่ตั้งภาพปกได้" }, 403);

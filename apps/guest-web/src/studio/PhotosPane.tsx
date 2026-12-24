@@ -193,9 +193,11 @@ export function PhotosPane(props: {
         subtitle: words.subtitle,
         footerText: words.footer,
         watermarkText: event.watermarkEnabled ? event.studioCredit : "",
+        accent: event.themeAccent,
+        logoUrl: event.logoCardUrl,
       },
     }),
-    [template, picked, fit, crops, tone, lab, words, event.watermarkEnabled, event.studioCredit]
+    [template, picked, fit, crops, tone, lab, words, event.watermarkEnabled, event.studioCredit, event.themeAccent, event.logoCardUrl]
   );
 
   useEffect(() => {
@@ -582,6 +584,8 @@ export function PhotosPane(props: {
           photo={picked[picked.length - 1]}
           canEditEvent={props.role === "owner"}
           onPhoto={ownerAct}
+          accent={event.themeAccent}
+          logo={event.logoCardUrl || ""}
         />
         <div className="foot">
           {chosen && (event.shareAll || chosen.share) && (

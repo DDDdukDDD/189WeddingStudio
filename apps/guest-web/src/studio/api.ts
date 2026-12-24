@@ -22,6 +22,8 @@ export interface StudioEvent {
   expiresAt: string | null;
   archivedAt: string | null;
   coverUrl: string | null;
+  /** The company or studio logo for brand cards, read from this site so the card can be drawn with it. */
+  logoCardUrl?: string | null;
   photoCount?: number;
   stripCount?: number;
   /** Newest photo and newest card, shown when no cover is chosen. */

@@ -1,5 +1,6 @@
 import { Fragment, type CSSProperties } from "react";
 import { DEFAULT_CROP, type SlotAdjustment } from "../../../../packages/shared/src/crop";
+import { inkOn } from "../lib/canvasComposer";
 import { toneCss } from "./ToneFilters";
 
 interface Box {
@@ -13,7 +14,9 @@ export interface FrameChoice {
   name: string;
   canvasWidth: number;
   canvasHeight: number;
-  strips: Array<{ photoSlots: Box[]; qrSlot?: Box; textArea?: Box & { coverBg?: string } }>;
+  strips: Array<{ photoSlots: Box[]; qrSlot?: Box; textArea?: Box & { coverBg?: string }; logoSlot?: Box }>;
+  /** Drawn in the event's colour with its logo. */
+  brand?: boolean;
   /** The frame picture, see-through where photos go. Empty when there is no frame. */
   art: string;
 }
@@ -26,6 +29,8 @@ export function FrameChoices(props: {
   photos: Array<{ src: string; at?: SlotAdjustment }>;
   tone: string;
   title: string;
+  accent?: string;
+  logo?: string;
 }) {
   const { photos } = props;
   return (
@@ -40,7 +45,13 @@ export function FrameChoices(props: {
         return (
           <button type="button" key={f.id} aria-pressed={f.id === props.value} onClick={() => props.onChange(f.id)}>
             <span className="box">
-              <span className="mini" style={{ "--ratio": f.canvasWidth / f.canvasHeight } as CSSProperties}>
+              <span
+                className={f.brand ? "mini brand" : "mini"}
+                style={{
+                  "--ratio": f.canvasWidth / f.canvasHeight,
+                  ...(f.brand && props.accent && { background: props.accent, color: inkOn(props.accent) }),
+                } as CSSProperties}
+              >
                 {f.strips.map((s, n) =>
                   s.photoSlots.map((b, i) => {
                     const p = photos[i % photos.length];
@@ -64,6 +75,9 @@ export function FrameChoices(props: {
                 {f.art && <img className="art" src={f.art} alt="" />}
                 {f.strips.map((s, n) => (
                   <Fragment key={n}>
+                    {f.brand && props.logo && s.logoSlot && (
+                      <img className="logo" src={props.logo} alt="" style={place(s.logoSlot)} />
+                    )}
                     {s.textArea && (
                       <span
                         className="names"

@@ -23,6 +23,23 @@ export interface CloudBranding {
   subtitle: string;
   footerText: string;
   watermarkText?: string;
+  /** The event's colour, for brand cards. */
+  accent?: string;
+  /** The event's logo, from this site, for brand cards. */
+  logoUrl?: string | null;
+}
+
+/** Dark words on a light colour, white words on a dark one. */
+export function inkOn(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+  if (!m) return "#1A1917";
+  const n = parseInt(m[1], 16);
+  const lin = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return lum > 0.4 ? "#1A1917" : "#FFFFFF";
 }
 
 export interface ResizedUpload {
@@ -319,6 +336,10 @@ async function drawCard(params: CardInput): Promise<{ print: HTMLCanvasElement; 
   const uniqueUrls = Array.from(new Set(photoUrls));
   const loadedEntries = await Promise.all(uniqueUrls.map(async (u) => [u, await loadImageUrl(u)] as const));
   const imgMap = new Map<string, HTMLImageElement>(loadedEntries);
+  if (template.brand) {
+    await drawBrand(ctx, params, imgMap);
+    return cutStrip(canvas, template, branding);
+  }
   const frameImg = await loadImageUrl(template.frameUrl);
 
   // Draw photos into each strip's slots
@@ -349,7 +370,92 @@ async function drawCard(params: CardInput): Promise<{ print: HTMLCanvasElement; 
     ctx.drawImage(qrCanvas, strip.qrSlot.x, strip.qrSlot.y, strip.qrSlot.width, strip.qrSlot.height);
   }
 
-  // Build guest digital strip (single 2x6 cut for dual-strip, or full postcard + optional watermark bar)
+  return cutStrip(canvas, template, branding);
+}
+
+/** The event's colour behind everything, its logo under the photos, words in a colour that reads on it. */
+async function drawBrand(ctx: CanvasRenderingContext2D, params: CardInput, imgMap: Map<string, HTMLImageElement>) {
+  const { template, photoUrls, guestUrl, fit, crops = [], filter, photoLab, branding } = params;
+  const paper = /^#[0-9a-f]{6}$/i.test(branding.accent || "") ? branding.accent! : "#9E7C44";
+  const ink = inkOn(paper);
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, template.canvasWidth, template.canvasHeight);
+  // A logo that cannot be opened leaves the words to carry the card.
+  const logo = branding.logoUrl ? await loadImageUrl(branding.logoUrl).catch(() => null) : null;
+  const sans = '"IBM Plex Sans Thai", "Leelawadee UI", Tahoma, sans-serif';
+
+  for (const strip of template.strips) {
+    for (let i = 0; i < strip.photoSlots.length; i++) {
+      const slot = strip.photoSlots[i];
+      const img = imgMap.get(photoUrls[i % photoUrls.length]);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(slot.x - 6, slot.y - 6, slot.width + 12, slot.height + 12);
+      const at = { ...(crops[i % photoUrls.length] || DEFAULT_CROP), fit };
+      if (img) drawSlotPhoto(ctx, img, slot, at, "#FFFFFF", filter, photoLab);
+    }
+
+    // Without a logo, the title takes its place, larger.
+    const words = strip.logoSlot && !logo
+      ? { ...strip.textArea, y: strip.logoSlot.y, height: strip.textArea.y + strip.textArea.height - strip.logoSlot.y }
+      : strip.textArea;
+    if (logo && strip.logoSlot) {
+      const box = strip.logoSlot;
+      const s = Math.min(box.width / logo.naturalWidth, box.height / logo.naturalHeight);
+      const w = logo.naturalWidth * s;
+      const h = logo.naturalHeight * s;
+      ctx.drawImage(logo, box.x + (box.width - w) / 2, box.y + (box.height - h) / 2, w, h);
+    }
+
+    if (branding.showCustomText) {
+      const cx = words.x + words.width / 2;
+      const maxW = words.width - 16;
+      const lines = [
+        { text: branding.title || "", base: logo ? 52 : 68, weight: 600, alpha: 1 },
+        { text: branding.subtitle || "", base: 32, weight: 500, alpha: 0.92 },
+        { text: branding.footerText || "", base: 28, weight: 500, alpha: 0.85 },
+      ].filter((l) => l.text.trim());
+      const sizes = lines.map((l) => fitFontSize(l.text, l.base, maxW, hasThai(l.text)));
+      const gap = 14;
+      const total = sizes.reduce((a, s) => a + s, 0) + gap * Math.max(0, lines.length - 1);
+      let y = words.y + Math.max(0, (words.height - total) / 2);
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = ink;
+      lines.forEach((l, i) => {
+        ctx.globalAlpha = l.alpha;
+        ctx.font = `${l.weight} ${sizes[i]}px ${sans}`;
+        ctx.fillText(l.text, cx, y, maxW);
+        y += sizes[i] + gap;
+      });
+      ctx.restore();
+    }
+
+    // The code sits on a white square so every phone can read it, with a short line beside it.
+    const q = strip.qrSlot;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(q.x - 6, q.y - 6, q.width + 12, q.height + 12);
+    const qrCanvas = document.createElement("canvas");
+    await QRCode.toCanvas(qrCanvas, guestUrl || "https://189weddingstudio.pages.dev", {
+      width: q.width,
+      margin: 0,
+      color: { dark: "#1F2937", light: "#FFFFFF" },
+    });
+    ctx.drawImage(qrCanvas, q.x, q.y, q.width, q.height);
+    ctx.save();
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = 0.85;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = `500 24px ${sans}`;
+    const left = strip.photoSlots[0].x;
+    ctx.fillText("สแกนเพื่อรับรูป", left, q.y + q.height / 2, q.x - left - 24);
+    ctx.restore();
+  }
+}
+
+/** Build guest digital strip (single 2x6 cut for dual-strip, or full postcard + optional watermark bar) */
+function cutStrip(canvas: HTMLCanvasElement, template: CloudTemplate, branding: CloudBranding) {
   const isPostcard = template.layoutMode === "postcard" || template.strips.length <= 1;
   const stripW = isPostcard ? template.canvasWidth : Math.floor(template.canvasWidth / 2);
   const stripCanvas = document.createElement("canvas");

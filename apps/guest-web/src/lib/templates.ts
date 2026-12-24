@@ -20,6 +20,8 @@ export interface StripSpec {
   photoSlots: SlotRect[];
   qrSlot: SlotRect;
   textArea: TextAreaSpec;
+  /** Brand cards: where the event's logo sits. */
+  logoSlot?: SlotRect;
 }
 
 export interface CloudTemplate {
@@ -34,8 +36,22 @@ export interface CloudTemplate {
   frameUrl: string;
   /** The photo itself in its own shape: no frame, words or code on it. */
   plain?: boolean;
+  /** Drawn in the event's own colour with its logo, for companies and brands. No frame picture. */
+  brand?: boolean;
   strips: StripSpec[];
 }
+
+/** One 2×6 strip in the event's colour: three photos, then the logo, the words and the code. */
+const brandStrip = (dx: number): StripSpec => ({
+  photoSlots: [
+    { x: dx + 36, y: 36, width: 528, height: 396 },
+    { x: dx + 36, y: 452, width: 528, height: 396 },
+    { x: dx + 36, y: 868, width: 528, height: 396 },
+  ],
+  logoSlot: { x: dx + 60, y: 1300, width: 480, height: 170 },
+  textArea: { x: dx + 36, y: 1480, width: 528, height: 170, align: "center", coverBg: "" },
+  qrSlot: { x: dx + 460, y: 1660, width: 104, height: 104 },
+});
 
 export const CLOUD_TEMPLATES: CloudTemplate[] = [
   {
@@ -151,6 +167,19 @@ export const CLOUD_TEMPLATES: CloudTemplate[] = [
         textArea: { x: 642, y: 1480, width: 368, height: 240, align: "left", coverBg: "#FFFFFF" },
       },
     ],
+  },
+  {
+    id: "brand-strip-3",
+    name: "แบรนด์ 3 รูป 2×6",
+    description: "สติ๊กเกอร์คู่ 2×6 (3 รูป) พื้นสีของงาน พร้อมโลโก้ เหมาะกับงานบริษัทและงานแบรนด์",
+    layoutMode: "dual-strip",
+    canvasWidth: 1200,
+    canvasHeight: 1800,
+    dpi: 300,
+    photosRequired: 3,
+    frameUrl: "",
+    brand: true,
+    strips: [brandStrip(0), brandStrip(600)],
   },
   // Drawn by scripts/make-frames.mjs, which writes this list too.
   ...(illustrated as CloudTemplate[]),

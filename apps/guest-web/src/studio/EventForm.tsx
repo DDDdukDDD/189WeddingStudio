@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { expiryFor, parseEventDate } from "../lib/event-date";
 import { thaiDate } from "../lib/guest";
 import { CLOUD_TEMPLATES } from "../lib/templates";
@@ -38,6 +38,26 @@ export function EventForm({
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // A new logo waits here until the event is saved; drop takes the old one away.
+  const [logo, setLogo] = useState<File | null>(null);
+  const [drop, setDrop] = useState(false);
+  const [logoSeen, setLogoSeen] = useState("");
+  useEffect(() => {
+    if (!logo) return setLogoSeen(drop ? "" : event?.logoCardUrl || "");
+    const url = URL.createObjectURL(logo);
+    setLogoSeen(url);
+    return () => URL.revokeObjectURL(url);
+  }, [logo, drop, event?.logoCardUrl]);
+  const custom = !ACCENTS.includes(f.themeAccent);
+
+  const pickLogo = (file?: File) => {
+    setError("");
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return setError("โลโก้ใช้ไฟล์ PNG, JPG หรือ WEBP");
+    if (file.size > 4 * 1024 * 1024) return setError("ไฟล์โลโก้ใหญ่เกิน 4 MB");
+    setLogo(file);
+    setDrop(false);
+  };
 
   const text = (
     key: "name" | "dateText" | "footerText" | "studioCredit",
@@ -72,6 +92,15 @@ export function EventForm({
       const d = event
         ? await api(`/events/${event.id}`, "PATCH", body)
         : await api("/events", "POST", body);
+      if (logo) {
+        const form = new FormData();
+        form.append("file", logo);
+        await api(`/events/${d.event.id}/logo`, "POST", form).catch((err) => {
+          throw new Error(`บันทึกงานแล้ว แต่ใส่โลโก้ไม่สำเร็จ: ${(err as Error).message}`);
+        });
+      } else if (drop && event?.logoCardUrl) {
+        await api(`/events/${d.event.id}/logo`, "DELETE");
+      }
       await onSaved(d.event.id, !event);
     } catch (err) {
       setError((err as Error).message);
@@ -174,7 +203,7 @@ export function EventForm({
           ใส่เครดิตใต้การ์ดที่แขกโหลด (แบบไม่มีกรอบจะไม่ใส่)
         </label>
         <div className="field">
-          สีประจำงานบนหน้าแขก
+          สีประจำงาน (หน้าแขก และพื้นกรอบแบรนด์)
           <div className="dots">
             {ACCENTS.map((hex) => (
               <button
@@ -186,7 +215,45 @@ export function EventForm({
                 onClick={() => setF({ ...f, themeAccent: hex })}
               />
             ))}
+            <label className="pick" aria-pressed={custom} title="เลือกสีเอง เช่น สีบริษัท">
+              <input
+                id="event-color"
+                type="color"
+                aria-label="เลือกสีเอง"
+                value={f.themeAccent}
+                onChange={(e) => setF({ ...f, themeAccent: e.target.value.toLowerCase() })}
+              />
+              <span style={{ background: custom ? f.themeAccent : undefined }}>{custom ? "" : "สีอื่น"}</span>
+            </label>
           </div>
+        </div>
+        <div className="field">
+          โลโก้บริษัทหรือร้าน (ใช้กับกรอบแบรนด์)
+          <div className="logo-row">
+            {logoSeen ? (
+              <img className="logo-seen" src={logoSeen} alt="โลโก้" style={{ background: f.themeAccent }} />
+            ) : (
+              <span className="logo-seen mute small">ยังไม่มี</span>
+            )}
+            <label className="txt small logo-pick">
+              {logoSeen ? "เปลี่ยนโลโก้" : "เลือกไฟล์โลโก้"}
+              <input
+                id="event-logo"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  pickLogo(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {logoSeen && (
+              <button type="button" className="txt small" onClick={() => { setLogo(null); setDrop(true); }}>
+                เอาออก
+              </button>
+            )}
+          </div>
+          <span className="small mute">PNG พื้นใสจะสวยที่สุด</span>
         </div>
         {error && (
           <p className="bad" role="alert">

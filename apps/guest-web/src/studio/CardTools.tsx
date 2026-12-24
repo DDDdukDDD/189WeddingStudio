@@ -19,6 +19,7 @@ const SLIDERS = [
 /** With no frame, the choice has the shape of the photo in use. */
 const frames = (photo?: Photo) =>
   CLOUD_TEMPLATES.map((t) => {
+    if (t.brand) return { ...t, art: "" };
     if (!t.plain) return { ...t, art: t.frameUrl.replace("frame.png", "thumb.webp") };
     const width = photo?.width || 3;
     const height = photo?.height || 2;
@@ -57,6 +58,9 @@ export function CardTools(props: {
   /** Held down: the card shows the photo as it was taken. */
   onCompare: (on: boolean) => void;
   onPhoto: (what: "cover" | "delete", p: Photo) => Promise<void>;
+  /** The event's colour and logo, shown on the brand frame. */
+  accent?: string;
+  logo?: string;
 }) {
   const { fit, words, lab, photo } = props;
   const [confirm, setConfirm] = useState(false);
@@ -88,6 +92,8 @@ export function CardTools(props: {
       photos={cardPhotos}
       tone={props.tone}
       title={words.title}
+      accent={props.accent}
+      logo={props.logo}
     />
   );
 
