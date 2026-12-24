@@ -396,6 +396,7 @@ dialog form, dialog .stack { display: grid; gap: 14px; }
 .cam ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
 .cam p { margin: 0; }
 .tools .ico[aria-pressed=true] { color: var(--acc); }
+.tools .ico.bad { color: var(--bad); font-weight: 500; }
 .manual .first { margin: 18px 0 0; }
 .start { max-width: 860px; }
 .first { display: grid; gap: 4px; padding: 18px; margin-bottom: 28px; background: var(--wall); border-left: 3px solid var(--acc); text-decoration: none; }

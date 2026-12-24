@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Split } from "../Split";
 import { api, type Role } from "./api";
 
-export function Login({ onDone }: { onDone: (role: Role) => void }) {
+/** `again`: the sign-in ran out while the Studio was open; it waits behind this screen. */
+export function Login({ onDone, again }: { onDone: (role: Role) => void; again?: boolean }) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,6 +36,7 @@ export function Login({ onDone }: { onDone: (role: Role) => void }) {
     <Split>
       <h1>189<br />Wedding Studio</h1>
       {setup && <p className="bad">{setup}</p>}
+      {again && <p>หมดเวลาเข้าระบบ ใส่รหัสอีกครั้ง กล้องและการ์ดที่ทำไว้ยังอยู่ รูปที่ถ่ายระหว่างนี้จะขึ้นเอง</p>}
       <form onSubmit={signIn}>
         <label className="field">
           รหัสทีมงาน

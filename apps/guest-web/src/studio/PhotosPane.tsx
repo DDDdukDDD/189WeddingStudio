@@ -38,6 +38,36 @@ export interface Look {
   oldest: boolean;
 }
 
+/**
+ * The frame and colour chosen for the next guest. Kept in this browser per event, so a reload or signing in
+ * again does not send the team back to the event's default frame. `base` is the event's own frame when this
+ * was saved: if the owner has since given the event a new frame, that one wins.
+ */
+interface CardLook {
+  base: string;
+  templateId: string;
+  fit: "cover" | "contain";
+  tone: CloudPhotoFilter;
+  lab: typeof DEFAULT_CLOUD_LAB;
+}
+const lookKey = (eventId: string) => `189_card_${eventId}`;
+function savedLook(event: StudioEvent): CardLook {
+  const plain: CardLook = { base: event.templateId, templateId: event.templateId, fit: "cover", tone: "original", lab: DEFAULT_CLOUD_LAB };
+  try {
+    const was = JSON.parse(localStorage.getItem(lookKey(event.id)) || "null") as Partial<CardLook> | null;
+    if (!was || was.base !== event.templateId) return plain;
+    return {
+      base: event.templateId,
+      templateId: was.templateId && getCloudTemplate(was.templateId).id === was.templateId ? was.templateId : event.templateId,
+      fit: was.fit === "contain" ? "contain" : "cover",
+      tone: typeof was.tone === "string" ? was.tone : "original",
+      lab: { ...DEFAULT_CLOUD_LAB, ...(was.lab && typeof was.lab === "object" ? was.lab : {}) },
+    };
+  } catch {
+    return plain;
+  }
+}
+
 export function PhotosPane(props: {
   event: StudioEvent;
   role: Role;
@@ -56,11 +86,12 @@ export function PhotosPane(props: {
 }) {
   const { event, photos, zone, look, notify, printer } = props;
   const [picked, setPicked] = useState<Photo[]>([]);
-  const [templateId, setTemplateId] = useState(event.templateId);
-  const [fit, setFit] = useState<"cover" | "contain">("cover");
+  const [kept] = useState(() => savedLook(event));
+  const [templateId, setTemplateId] = useState(kept.templateId);
+  const [fit, setFit] = useState<"cover" | "contain">(kept.fit);
   const [crops, setCrops] = useState<Record<string, SlotAdjustment>>({});
-  const [tone, setTone] = useState<CloudPhotoFilter>("original");
-  const [lab, setLab] = useState(DEFAULT_CLOUD_LAB);
+  const [tone, setTone] = useState<CloudPhotoFilter>(kept.tone);
+  const [lab, setLab] = useState(kept.lab);
   const [words, setWords] = useState({
     title: event.title || event.name,
     subtitle: event.subtitle || event.dateText,
@@ -80,6 +111,13 @@ export function PhotosPane(props: {
   const [failed, setFailed] = useState<File[]>([]);
   const [moving, setMoving] = useState<string[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // The page opened again mid-event and the camera needs a tap: show that straight away.
+  const { popUp, poppedUp } = props.camera;
+  useEffect(() => {
+    if (!popUp || !window.matchMedia("(pointer: fine)").matches) return;
+    setJoining(true);
+    poppedUp();
+  }, [popUp, poppedUp]);
   const cameraInput = useRef<HTMLInputElement>(null);
 
   const template = useMemo(() => getCloudTemplate(templateId), [templateId]);
@@ -93,15 +131,27 @@ export function PhotosPane(props: {
     ? (first?.width || 3) > (first?.height || 2)
     : template.layoutMode === "postcard" && template.canvasWidth > template.canvasHeight;
 
-  // Edits made on the events screen reach the card.
+  // Edits made on the events screen reach the card. Only a real change of the event's frame replaces
+  // the one chosen here.
+  const eventFrame = useRef(event.templateId);
   useEffect(() => {
-    setTemplateId(event.templateId);
+    if (eventFrame.current !== event.templateId) {
+      eventFrame.current = event.templateId;
+      setTemplateId(event.templateId);
+    }
     setWords({
       title: event.title || event.name,
       subtitle: event.subtitle || event.dateText,
       footer: event.footerText,
     });
   }, [event.templateId, event.title, event.name, event.subtitle, event.dateText, event.footerText]);
+
+  useEffect(() => {
+    try {
+      const look: CardLook = { base: event.templateId, templateId, fit, tone, lab };
+      localStorage.setItem(lookKey(event.id), JSON.stringify(look));
+    } catch {}
+  }, [event.id, event.templateId, templateId, fit, tone, lab]);
 
   const history = useUndo({ templateId, fit, crops, tone, lab, words }, (was) => {
     setTemplateId(was.templateId);
@@ -359,13 +409,19 @@ export function PhotosPane(props: {
             )}
             {window.matchMedia("(pointer: fine)").matches && (
               <button
-                className={props.camera.trouble ? "ico bad" : "ico"}
+                className={props.camera.trouble || props.camera.before ? "ico bad" : "ico"}
                 aria-pressed={Boolean(props.camera.on)}
                 onClick={() => setJoining(true)}
               >
                 <Icon name="camera" />
                 <span className="wordy">
-                  {props.camera.trouble ? "กล้องมีปัญหา" : props.camera.on ? `กล้อง ${props.camera.sent} รูป` : "ต่อกล้อง"}
+                  {props.camera.trouble
+                    ? "กล้องมีปัญหา"
+                    : props.camera.on
+                      ? `กล้อง ${props.camera.sent} รูป`
+                      : props.camera.before
+                        ? "ต่อกล้องอีกครั้ง"
+                        : "ต่อกล้อง"}
                 </span>
               </button>
             )}

@@ -27,12 +27,15 @@ import { TopBar } from "./TopBar";
 
 export function StudioPage() {
   const [role, setRole] = useState<Role | null | undefined>(undefined);
+  // When the sign-in runs out mid-event, the PIN is asked over the Studio rather than in its place,
+  // so the camera keeps its folder and the card keeps its frame. Signing out on purpose clears it.
+  const [expired, setExpired] = useState(false);
   useEffect(() => {
     document.title = "189 Wedding Studio";
     api("/auth/me")
       .then((d) => setRole(d.authenticated ? d.role : null))
       .catch(() => setRole(null));
-    const out = () => setRole(null);
+    const out = () => setExpired(true);
     window.addEventListener(SIGNED_OUT, out);
     return () => window.removeEventListener(SIGNED_OUT, out);
   }, []);
@@ -40,14 +43,30 @@ export function StudioPage() {
   if (role === undefined) return null;
   if (!role) return <Login onDone={setRole} />;
   return (
-    <Workspace
-      role={role}
-      onSignOut={() =>
-        void api("/auth/logout", "POST")
-          .catch(() => {})
-          .finally(() => setRole(null))
-      }
-    />
+    <>
+      <div style={{ display: expired ? "none" : "contents" }}>
+        <Workspace
+          role={role}
+          onSignOut={() =>
+            void api("/auth/logout", "POST")
+              .catch(() => {})
+              .finally(() => {
+                setExpired(false);
+                setRole(null);
+              })
+          }
+        />
+      </div>
+      {expired && (
+        <Login
+          again
+          onDone={(r) => {
+            setRole(r);
+            setExpired(false);
+          }}
+        />
+      )}
+    </>
   );
 }
 
